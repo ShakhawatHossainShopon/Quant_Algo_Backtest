@@ -1176,9 +1176,9 @@
   document.getElementById('btn-refresh-daily-drawdown').addEventListener('click', () => loadDailyDrawdown());
 
   // ---------- Boot ----------
-  (function init() {
+  window.addEventListener('DOMContentLoaded', () => {
     const initialTab = resolveTabFromUrl();
     switchToTab(initialTab);
     loadTabData(initialTab);
-  })();
+  });
 })();

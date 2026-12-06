@@ -110,8 +110,12 @@ if ($method === 'GET' && $route === '/position-sizers') {
 if ($route === '/backtest/jobs' && $method === 'GET') {
     $rows = $pdo->query("SELECT id, status, symbol, timeframe, date_from, date_to, strategy_id, risk_model_id, daily_drawdown_id, position_sizer_id, config_json, result_json, error_message, created_at, completed_at FROM backtest_jobs ORDER BY id DESC LIMIT 100")->fetchAll();
     foreach ($rows as &$r) {
-        $r['config'] = json_decode($r['config_json'] ?: '{}', true) ?: [];
-        $r['result'] = $r['result_json'] ? (json_decode($r['result_json'], true) ?: null) : null;
+        $cfg = json_decode($r['config_json'] ?: '{}', true) ?: [];
+        $res = $r['result_json'] ? (json_decode($r['result_json'], true) ?: null) : null;
+        $r['config'] = $cfg;
+        $r['result'] = $res;
+        $r['summary'] = is_array($res) ? ($res['summary'] ?? null) : null;
+        $r['run_name'] = !empty($cfg['run_name']) ? $cfg['run_name'] : ($r['symbol'] . ' · ' . $r['timeframe']);
         unset($r['config_json'], $r['result_json']);
     }
     json_response(true, $rows);
