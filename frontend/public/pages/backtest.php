@@ -250,7 +250,19 @@
 
       <div id="bt-submit-loader" class="bt-running-banner hidden">
         <span class="bt-spinner"></span>
-        <span id="bt-submit-loader-text">Submitting backtest to Laptop VPS MetaTrader 5...</span>
+        <span id="bt-submit-loader-text">Running backtest on Local MT5 Historical Data...</span>
+      </div>
+
+      <!-- Skeleton Loader while Backtest Runs -->
+      <div id="bt-run-skeleton" class="hidden space-y-3 pt-2 animate-pulse">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="rounded-xl bg-slate-100 h-16"></div>
+          <div class="rounded-xl bg-slate-100 h-16"></div>
+          <div class="rounded-xl bg-slate-100 h-16"></div>
+          <div class="rounded-xl bg-slate-100 h-16"></div>
+        </div>
+        <div class="rounded-xl bg-slate-100 h-36 w-full"></div>
+        <div class="rounded-xl bg-slate-100 h-10 w-full"></div>
       </div>
 
       <div class="flex items-center justify-between gap-3 pt-4 border-t border-slate-100">

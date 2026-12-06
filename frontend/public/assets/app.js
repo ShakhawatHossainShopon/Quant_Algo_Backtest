@@ -77,7 +77,25 @@
 
   let toastHandle = null;
   function showToast(msg, isErr = false) {
+    if (typeof window.Toastify === 'function') {
+      window.Toastify({
+        text: String(msg || ''),
+        duration: 4000,
+        gravity: 'top',
+        position: 'right',
+        stopOnFocus: true,
+        style: {
+          background: isErr === 'info' ? '#4f46e5' : isErr ? '#e11d48' : '#059669',
+          borderRadius: '12px',
+          fontSize: '12px',
+          fontWeight: '600',
+          boxShadow: '0 10px 25px rgba(15,23,42,0.18)',
+        },
+      }).showToast();
+      return;
+    }
     const el = document.getElementById('toast');
+    if (!el) return;
     el.textContent = msg;
     el.className = `toast ${isErr ? 'toast-err' : 'toast-ok'}`;
     clearTimeout(toastHandle);

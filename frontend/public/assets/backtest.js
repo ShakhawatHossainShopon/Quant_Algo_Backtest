@@ -1400,22 +1400,26 @@
 
       const submitBtn = document.getElementById('btn-bt-submit');
       const loader = document.getElementById('bt-submit-loader');
+      const skel = document.getElementById('bt-run-skeleton');
       submitBtn.disabled = true;
       submitBtn.textContent = 'Running Backtest...';
       loader.classList.remove('hidden');
+      if (skel) skel.classList.remove('hidden');
+      shared().showToast('Running backtest on MT5 historical data...', 'info');
       try {
         const res = await shared().api('/backtest/jobs', { method: 'POST', body: payload });
-        shared().showToast(res.message || 'Backtest queued — running on Laptop MT5');
+        shared().showToast(res.message || 'Backtest completed!');
         await loadJobs();
         if (res.data && res.data.id) {
           openJob(res.data.id);
         }
       } catch (errResp) {
-        shared().showToast(errResp.message || 'Failed to queue backtest', true);
+        shared().showToast(errResp.message || 'Backtest failed', true);
       } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = 'Run Backtest';
         loader.classList.add('hidden');
+        if (skel) skel.classList.add('hidden');
       }
     });
 
