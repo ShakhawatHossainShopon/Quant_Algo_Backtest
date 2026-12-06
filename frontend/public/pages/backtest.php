@@ -96,6 +96,10 @@
               <button type="button" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700" data-bt-days="7">7D</button>
               <button type="button" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700" data-bt-days="14">14D</button>
               <button type="button" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700" data-bt-days="30">30D</button>
+              <button type="button" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700" data-bt-days="90">3M</button>
+              <button type="button" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700" data-bt-days="180">6M</button>
+              <button type="button" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700" data-bt-days="270">9M</button>
+              <button type="button" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700" data-bt-days="365">1Y</button>
             </div>
           </div>
           <div class="rm-field">
@@ -218,32 +222,7 @@
           <span class="pill pill-emerald self-start sm:self-end">Closed Candle · Zero Lookahead</span>
         </div>
 
-        <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
-          <div class="rm-field">
-            <label>Fast EMA Period</label>
-            <input type="number" id="bt-st-fast-ema" step="1" min="2" value="20" required />
-          </div>
-          <div class="rm-field">
-            <label>Slow EMA Period</label>
-            <input type="number" id="bt-st-slow-ema" step="1" min="5" value="50" required />
-          </div>
-          <div class="rm-field">
-            <label>ATR Period</label>
-            <input type="number" id="bt-st-atr-period" step="1" min="2" value="14" required />
-          </div>
-          <div class="rm-field">
-            <label>ATR SL Multiplier</label>
-            <input type="number" id="bt-st-atr-mult" step="any" min="0.1" value="1.5" required />
-          </div>
-          <div class="rm-field">
-            <label>Risk-to-Reward (1:X)</label>
-            <input type="number" id="bt-st-rr" step="any" min="0.1" value="1.5" required />
-          </div>
-          <div class="rm-field">
-            <label>Max Spread / SL Ratio</label>
-            <input type="number" id="bt-st-spread" step="any" min="0.01" max="1" value="0.15" required />
-          </div>
-        </div>
+        <div id="bt-strategy-fields" class="grid grid-cols-2 md:grid-cols-3 gap-3"></div>
 
         <div id="bt-review-strip" class="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700 font-medium"></div>
       </div>
