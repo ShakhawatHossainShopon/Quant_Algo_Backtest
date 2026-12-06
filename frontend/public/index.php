@@ -2,21 +2,23 @@
 declare(strict_types=1);
 
 $routeToTab = [
-    ''               => 'backtest',
-    'backtest'       => 'backtest',
-    'strategies'     => 'strategies',
-    'risk-models'    => 'risk-models',
-    'daily-drawdown' => 'daily-drawdown',
+    ''                => 'backtest',
+    'backtest'        => 'backtest',
+    'strategies'      => 'strategies',
+    'risk-models'     => 'risk-models',
+    'daily-drawdown'  => 'daily-drawdown',
+    'strategy-prompt' => 'strategy-prompt',
 ];
 
 $rawPage = strtolower(trim((string)($_GET['page'] ?? ''), '/ '));
 $activeTab = $routeToTab[$rawPage] ?? 'backtest';
 
 $tabTitles = [
-    'backtest'       => 'Backtest Runner',
-    'strategies'     => 'Strategies',
-    'risk-models'    => 'Risk Models',
-    'daily-drawdown' => 'Daily Drawdown',
+    'backtest'        => 'Backtest Runner',
+    'strategies'      => 'Strategies',
+    'risk-models'     => 'Risk Models',
+    'daily-drawdown'  => 'Daily Drawdown',
+    'strategy-prompt' => 'Strategy Prompt',
 ];
 $activeTitle = $tabTitles[$activeTab] ?? 'Backtest Runner';
 $navCls = static fn(string $tab): string => $activeTab === $tab ? ' active' : '';
@@ -76,6 +78,7 @@ $navCls = static fn(string $tab): string => $activeTab === $tab ? ' active' : ''
         <button type="button" class="top-tab-btn<?= $navCls('strategies') ?>" data-tab="strategies">Strategies</button>
         <button type="button" class="top-tab-btn<?= $navCls('risk-models') ?>" data-tab="risk-models">Risk Models</button>
         <button type="button" class="top-tab-btn<?= $navCls('daily-drawdown') ?>" data-tab="daily-drawdown">Daily DD</button>
+        <button type="button" class="top-tab-btn<?= $navCls('strategy-prompt') ?>" data-tab="strategy-prompt">Strategy Prompt</button>
       </nav>
 
       <div class="hidden sm:flex items-center gap-2 text-[11px] font-mono shrink-0">
@@ -93,12 +96,13 @@ $navCls = static fn(string $tab): string => $activeTab === $tab ? ' active' : ''
       require __DIR__ . '/pages/strategies.php';
       require __DIR__ . '/pages/risk-models.php';
       require __DIR__ . '/pages/daily-drawdown.php';
+      require __DIR__ . '/pages/strategy-prompt.php';
     ?>
   </main>
 
   <div id="toast" class="toast hidden" role="status"></div>
   <script src="https://cdn.jsdelivr.net/npm/toastify-js@1.12.0/src/toastify.min.js"></script>
-  <script src="./assets/app.js?v=42"></script>
-  <script src="./assets/backtest.js?v=42"></script>
+  <script src="./assets/app.js?v=43"></script>
+  <script src="./assets/backtest.js?v=43"></script>
 </body>
 </html>

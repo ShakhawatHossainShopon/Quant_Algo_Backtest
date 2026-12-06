@@ -1045,12 +1045,14 @@
     'strategies': 'strategies',
     'risk-models': 'risk-models',
     'daily-drawdown': 'daily-drawdown',
+    'strategy-prompt': 'strategy-prompt',
   };
   const TAB_TITLE_MAP = {
     'backtest': 'Backtest Engine',
     'strategies': 'Strategies (Blueprints)',
     'risk-models': 'Risk Models (Blueprints)',
     'daily-drawdown': 'Daily Drawdown (Blueprints)',
+    'strategy-prompt': 'Strategy Prompt',
   };
 
   function loadTabData(tab) {
@@ -1072,7 +1074,7 @@
     if (pageTitleEl) pageTitleEl.textContent = title;
     document.title = `${title} — Quant Algo Backtest Lab`;
 
-    ['backtest', 'strategies', 'risk-models', 'daily-drawdown'].forEach((t) => {
+    ['backtest', 'strategies', 'risk-models', 'daily-drawdown', 'strategy-prompt'].forEach((t) => {
       const el = document.getElementById(`tab-${t}`);
       if (el) el.classList.toggle('hidden', validTab !== t);
     });
@@ -1175,8 +1177,79 @@
   }
   document.getElementById('btn-refresh-daily-drawdown').addEventListener('click', () => loadDailyDrawdown());
 
+  // ---------- Strategy Prompt Tab ----------
+  const PROMPT_KEY = 'quant_backtest_master_prompt_v1';
+  const DEFAULT_MASTER_PROMPT = `We are brainstorming and designing a trading strategy BEFORE writing any code.
+Do NOT write Python/JS code yet. First, analyze and structure the complete strategy strictly according to these 4 sections:
+
+=== 1. IDENTITY & STACK ===
+- Strategy Name:
+- Trading Style: [Swing (H4/D1) | Intraday (M15/H1) | Scalping (M1/M5/Tick)]
+- Category: [Retail | SMC / ICT | Orderflow | Algo / Quant | Institutional]
+- Default Timeframes: (e.g., M15, H1)
+- Target / Recommended Assets: (e.g., XAUUSD, BTCUSDm, EURUSD, NAS100)
+- Library Stack: (e.g., MetaTrader5, pandas, numpy, TA-Lib, lightgbm, hmmlearn)
+- Research Description & Edge Overview: (Why does this edge exist structurally?)
+
+=== 2. RULE DEFINITIONS (EXACT NAME & VALUE PAIRS) ===
+List every tunable parameter, threshold, and risk/spread guard as clean Name = Value pairs:
+- Parameter 1 = Value
+- Parameter 2 = Value
+- ATR SL Multiplier = ...
+- Risk-to-Reward (1:X) = ...
+- Max Spread / SL Ratio = ...
+- Session / Regime Filter = ...
+
+=== 3. FLAT STRATEGY (ZERO AI/ML — PURE RULE-BASED) ===
+- Core Hypothesis: (Why positive expectancy exists without ML)
+- Causal Entry Rules (BUY & SELL): (Exact, unambiguous trigger conditions)
+- Exit / SL / TP Rules: (Exact stop-loss, take-profit, or invalidation rules)
+- Anti-Repainting & Execution Notes: (Confirm strictly closed-candle iloc[-2] evaluation, zero lookahead, and spread guard)
+- Best & Worst Market Conditions: (When it wins vs when it chops/fails)
+
+=== 4. IF I USE ML (OPTIONAL ML UPGRADE) ===
+- ML Recommended? [Yes / No]
+- ML Approach: (e.g., Meta-Labeling, HMM Regime Filter, Volatility Sizing — or why ML is not needed)
+- Features & Models: (Exact causal features + model e.g. LightGBM/Optuna)
+- Expected Impact / Improvement: (What measurable metric improves: Win Rate, Profit Factor, Drawdown, or fewer choppy trades)
+
+=== 5. FAILURE MODES & BRAINSTORMING QUESTIONS ===
+List the top 2–3 traps/risks on MT5 OHLCV bars and ask me 3 quick decisions to finalize before coding.
+
+Topic / Strategy Idea to design:
+[WRITE STRATEGY NAME / CATEGORY / IDEA HERE]`;
+
+  function initStrategyPrompt() {
+    const editor = document.getElementById('sp-prompt-editor');
+    const statusEl = document.getElementById('sp-save-status');
+    if (!editor) return;
+    const load = () => {
+      const saved = localStorage.getItem(PROMPT_KEY);
+      editor.value = saved || DEFAULT_MASTER_PROMPT;
+      if (statusEl) statusEl.textContent = saved ? 'Loaded your saved prompt' : 'Using default master prompt';
+    };
+    const copy = async () => {
+      await navigator.clipboard.writeText(editor.value);
+      showToast('Master Strategy Prompt copied!');
+    };
+    document.getElementById('btn-copy-master-prompt')?.addEventListener('click', copy);
+    document.getElementById('btn-copy-master-prompt-2')?.addEventListener('click', copy);
+    document.getElementById('btn-save-prompt')?.addEventListener('click', () => {
+      localStorage.setItem(PROMPT_KEY, editor.value);
+      if (statusEl) statusEl.textContent = 'Saved custom prompt locally';
+      showToast('Prompt saved!');
+    });
+    document.getElementById('btn-reset-prompt')?.addEventListener('click', () => {
+      localStorage.removeItem(PROMPT_KEY);
+      load();
+      showToast('Reset to default prompt');
+    });
+    load();
+  }
+
   // ---------- Boot ----------
   window.addEventListener('DOMContentLoaded', () => {
+    initStrategyPrompt();
     const initialTab = resolveTabFromUrl();
     switchToTab(initialTab);
     loadTabData(initialTab);

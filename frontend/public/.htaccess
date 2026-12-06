@@ -15,5 +15,5 @@ Options -Indexes
     # Clean page-wise URL routes
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
-    RewriteRule ^(backtest|strategies|risk-models|daily-drawdown)/?$ index.php?page=$1 [QSA,L]
+    RewriteRule ^(backtest|strategies|risk-models|daily-drawdown|strategy-prompt)/?$ index.php?page=$1 [QSA,L]
 </IfModule>
