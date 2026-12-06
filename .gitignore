@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.env
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+backend/data/
+backend/logs/
+frontend/public/storage/*.db*

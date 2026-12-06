@@ -1,0 +1,2255 @@
+<?php
+declare(strict_types=1);
+
+class Database
+{
+    private static ?Database $instance = null;
+    private ?PDO $pdo = null;
+    private string $engine = 'pdo_sqlite';
+
+    private function __construct()
+    {
+        $this->ensureStorageDirectory();
+
+        if (extension_loaded('pdo_sqlite')) {
+            try {
+                $this->pdo = new PDO('sqlite:' . SQLITE_PATH);
+                $this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+                $this->pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+                $this->pdo->exec('PRAGMA journal_mode=WAL;');
+                $this->pdo->exec('PRAGMA synchronous=NORMAL;');
+                $this->pdo->exec('PRAGMA busy_timeout=5000;');
+                $this->engine = 'pdo_sqlite';
+                $this->initSchema();
+                return;
+            } catch (Throwable $e) {
+                $this->pdo = null;
+            }
+        }
+
+        $this->engine = 'json_fallback';
+        $this->initJsonFallback();
+    }
+
+    public static function getInstance(): Database
+    {
+        if (self::$instance === null) {
+            self::$instance = new self();
+        }
+        return self::$instance;
+    }
+
+    public function getEngine(): string
+    {
+        return $this->engine;
+    }
+
+    public function isSqlite(): bool
+    {
+        return $this->pdo !== null && $this->engine === 'pdo_sqlite';
+    }
+
+    public function getSqliteSizeBytes(): int
+    {
+        if (is_file(SQLITE_PATH)) {
+            $sz = (int)@filesize(SQLITE_PATH);
+            $wal = SQLITE_PATH . '-wal';
+            if (is_file($wal)) {
+                $sz += (int)@filesize($wal);
+            }
+            return $sz;
+        }
+        return 0;
+    }
+
+    public static function bdtMonthKey(int $unixTs): string
+    {
+        return gmdate('Y-m', $unixTs + 21600);
+    }
+
+    public static function bdtDayKey(int $unixTs): string
+    {
+        return gmdate('Y-m-d', $unixTs + 21600);
+    }
+
+    public static function bdtTodayStartUnix(int $unixTs): int
+    {
+        $bdtTs = $unixTs + 21600;
+        $bdtMidnight = gmmktime(0, 0, 0, (int)gmdate('n', $bdtTs), (int)gmdate('j', $bdtTs), (int)gmdate('Y', $bdtTs));
+        return $bdtMidnight - 21600;
+    }
+
+    private function ensureStorageDirectory(): void
+    {
+        if (!is_dir(STORAGE_DIR)) {
+            @mkdir(STORAGE_DIR, 0755, true);
+        }
+        $htaccess = STORAGE_DIR . '/.htaccess';
+        if (!is_file($htaccess)) {
+            @file_put_contents(
+                $htaccess,
+                "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n"
+            );
+        }
+    }
+
+    private function initSchema(): void
+    {
+        $this->pdo->exec("
+            CREATE TABLE IF NOT EXISTS live_snapshot (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                vps_status TEXT NOT NULL DEFAULT 'OFFLINE',
+                state_code TEXT NOT NULL DEFAULT 'OFFLINE_GAP',
+                vps_mode TEXT NOT NULL DEFAULT 'SCHEDULED_11_20',
+                lid_state TEXT NOT NULL DEFAULT 'UNKNOWN',
+                last_heartbeat INTEGER NOT NULL DEFAULT 0,
+                next_wake_iso TEXT,
+                power_json TEXT,
+                system_health_json TEXT,
+                mt5_connection_json TEXT,
+                account_json TEXT,
+                positions_json TEXT,
+                symbols_json TEXT,
+                mt5_error TEXT,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS state_intervals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                month_key TEXT NOT NULL,
+                state_type TEXT NOT NULL,
+                start_unix INTEGER NOT NULL,
+                end_unix INTEGER NOT NULL,
+                duration_sec INTEGER NOT NULL DEFAULT 0,
+                reason TEXT NOT NULL DEFAULT ''
+            );
+            CREATE INDEX IF NOT EXISTS idx_state_intervals_month ON state_intervals(month_key, id);
+
+            CREATE TABLE IF NOT EXISTS monthly_archives (
+                month_key TEXT PRIMARY KEY,
+                active_sec INTEGER NOT NULL DEFAULT 0,
+                night_sleep_sec INTEGER NOT NULL DEFAULT 0,
+                power_cut_sleep_sec INTEGER NOT NULL DEFAULT 0,
+                offline_gap_sec INTEGER NOT NULL DEFAULT 0,
+                power_cut_count INTEGER NOT NULL DEFAULT 0,
+                avg_cpu REAL,
+                avg_ram REAL,
+                total_kwh REAL NOT NULL DEFAULT 0,
+                total_cost_bdt REAL NOT NULL DEFAULT 0,
+                kwh_rate_bdt REAL NOT NULL DEFAULT 11.0,
+                archived_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS energy_daily (
+                day_key TEXT PRIMARY KEY,
+                month_key TEXT NOT NULL,
+                active_wh REAL NOT NULL DEFAULT 0,
+                sleep_wh REAL NOT NULL DEFAULT 0,
+                total_wh REAL NOT NULL DEFAULT 0,
+                sample_watts_sum REAL NOT NULL DEFAULT 0,
+                sample_count INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_energy_daily_month ON energy_daily(month_key);
+
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS month_metrics (
+                month_key TEXT PRIMARY KEY,
+                cpu_sum REAL NOT NULL DEFAULT 0,
+                ram_sum REAL NOT NULL DEFAULT 0,
+                sample_count INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS downtime_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                started_at TEXT NOT NULL,
+                ended_at TEXT,
+                duration_seconds INTEGER NOT NULL DEFAULT 0,
+                reason TEXT NOT NULL DEFAULT 'UNKNOWN',
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS commands (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                action TEXT NOT NULL,
+                payload_json TEXT,
+                status TEXT NOT NULL DEFAULT 'PENDING',
+                result_json TEXT,
+                message TEXT,
+                created_at INTEGER NOT NULL,
+                completed_at INTEGER
+            );
+
+            CREATE TABLE IF NOT EXISTS admins (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                email TEXT NOT NULL DEFAULT '',
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'admin',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS sessions (
+                token_hash TEXT PRIMARY KEY,
+                admin_id INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS risk_models (
+                model_id TEXT PRIMARY KEY,
+                display_name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                default_config_json TEXT NOT NULL,
+                saved_config_json TEXT,
+                schema_json TEXT,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS strategies (
+                model_id TEXT PRIMARY KEY,
+                display_name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                default_config_json TEXT NOT NULL,
+                saved_config_json TEXT,
+                schema_json TEXT,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS daily_drawdown_models (
+                model_id TEXT PRIMARY KEY,
+                display_name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                default_config_json TEXT NOT NULL,
+                saved_config_json TEXT,
+                schema_json TEXT,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS position_sizers (
+                model_id TEXT PRIMARY KEY,
+                display_name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                default_config_json TEXT NOT NULL,
+                saved_config_json TEXT,
+                schema_json TEXT,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS mt5_symbols (
+                name TEXT PRIMARY KEY,
+                description TEXT NOT NULL DEFAULT '',
+                category TEXT NOT NULL DEFAULT '',
+                path TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS backtest_jobs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_name TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                date_from TEXT NOT NULL,
+                date_to TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'QUEUED',
+                config_json TEXT NOT NULL,
+                result_json TEXT,
+                error_message TEXT,
+                created_at TEXT NOT NULL,
+                completed_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_backtest_jobs_status ON backtest_jobs(status, id);
+
+            CREATE TABLE IF NOT EXISTS algo_clients (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                magic_number INTEGER NOT NULL UNIQUE,
+                status TEXT NOT NULL DEFAULT 'RUNNING',
+                allocated_capital REAL NOT NULL DEFAULT 0,
+                config_json TEXT NOT NULL,
+                telemetry_json TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_algo_clients_active_symbol
+                ON algo_clients(UPPER(symbol)) WHERE status != 'STOPPED';
+
+            CREATE TABLE IF NOT EXISTS algo_commands (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                client_id INTEGER NOT NULL,
+                action TEXT NOT NULL,
+                payload_json TEXT,
+                status TEXT NOT NULL DEFAULT 'PENDING',
+                message TEXT,
+                created_at TEXT NOT NULL,
+                completed_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_algo_commands_status ON algo_commands(status, id);
+        ");
+
+        // Safe idempotent column migration for existing vps.sqlite files
+        $cols = [];
+        foreach ($this->pdo->query("PRAGMA table_info(live_snapshot)")->fetchAll() as $col) {
+            $cols[$col['name']] = true;
+        }
+        $migrations = [
+            'state_code' => "TEXT NOT NULL DEFAULT 'ACTIVE'",
+            'state_reason' => "TEXT NOT NULL DEFAULT ''",
+            'lid_state' => "TEXT NOT NULL DEFAULT 'UNKNOWN'",
+            'next_wake_iso' => 'TEXT',
+            'system_health_json' => 'TEXT',
+            'mt5_connection_json' => 'TEXT',
+        ];
+        foreach ($migrations as $name => $def) {
+            if (!isset($cols[$name])) {
+                $this->pdo->exec("ALTER TABLE live_snapshot ADD COLUMN {$name} {$def}");
+            }
+        }
+
+        // Safe migration for monthly_archives energy/cost columns
+        $archCols = [];
+        foreach ($this->pdo->query("PRAGMA table_info(monthly_archives)")->fetchAll() as $col) {
+            $archCols[$col['name']] = true;
+        }
+        foreach ([
+            'total_kwh' => 'REAL NOT NULL DEFAULT 0',
+            'total_cost_bdt' => 'REAL NOT NULL DEFAULT 0',
+            'kwh_rate_bdt' => 'REAL NOT NULL DEFAULT 11.0',
+        ] as $name => $def) {
+            if (!isset($archCols[$name])) {
+                $this->pdo->exec("ALTER TABLE monthly_archives ADD COLUMN {$name} {$def}");
+            }
+        }
+
+        $nowIso = gmdate('c');
+        $stmt = $this->pdo->prepare("
+            INSERT OR IGNORE INTO live_snapshot (id, vps_status, state_code, vps_mode, lid_state, last_heartbeat, updated_at)
+            VALUES (1, 'OFFLINE', 'OFFLINE_GAP', 'SCHEDULED_12_20', 'UNKNOWN', 0, :now)
+        ");
+        $stmt->execute([':now' => $nowIso]);
+
+        $sSet = $this->pdo->prepare("INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES ('kwh_rate_bdt', :v, :now)");
+        $sSet->execute([':v' => (string)DEFAULT_KWH_RATE_BDT, ':now' => $nowIso]);
+
+        $count = (int)$this->pdo->query("SELECT COUNT(*) FROM admins")->fetchColumn();
+        if ($count === 0) {
+            $ins = $this->pdo->prepare("
+                INSERT INTO admins (username, email, password_hash, role, is_active, created_at)
+                VALUES (:u, :e, :p, 'superadmin', 1, :c)
+            ");
+            $ins->execute([
+                ':u' => DEFAULT_ADMIN_USERNAME,
+                ':e' => DEFAULT_ADMIN_EMAIL,
+                ':p' => DEFAULT_ADMIN_PASSWORD_HASH,
+                ':c' => $nowIso,
+            ]);
+        }
+    }
+
+    // ---------- JSON Fallback helpers (only if pdo_sqlite missing) ----------
+    private function initJsonFallback(): void
+    {
+        if (!is_file(JSON_FALLBACK_PATH)) {
+            $data = [
+                'live_snapshot' => [
+                    'id' => 1,
+                    'vps_status' => 'OFFLINE',
+                    'state_code' => 'OFFLINE_GAP',
+                    'vps_mode' => 'SCHEDULED_11_20',
+                    'lid_state' => 'UNKNOWN',
+                    'last_heartbeat' => 0,
+                    'next_wake_iso' => null,
+                    'power_json' => null,
+                    'system_health_json' => null,
+                    'mt5_connection_json' => null,
+                    'account_json' => null,
+                    'positions_json' => '[]',
+                    'symbols_json' => '[]',
+                    'mt5_error' => null,
+                    'updated_at' => gmdate('c'),
+                ],
+                'state_intervals' => [],
+                'monthly_archives' => [],
+                'month_metrics' => [],
+                'downtime_logs' => [],
+                'commands' => [],
+                'admins' => [[
+                    'id' => 1,
+                    'username' => DEFAULT_ADMIN_USERNAME,
+                    'email' => DEFAULT_ADMIN_EMAIL,
+                    'password_hash' => DEFAULT_ADMIN_PASSWORD_HASH,
+                    'role' => 'superadmin',
+                    'is_active' => 1,
+                    'created_at' => gmdate('c'),
+                ]],
+                'sessions' => [],
+                'risk_models' => [],
+                'strategies' => [],
+                'daily_drawdown_models' => [],
+                'position_sizers' => [],
+                'mt5_symbols' => [],
+                'backtest_jobs' => [],
+                'algo_clients' => [],
+                'algo_commands' => [],
+                'settings' => [],
+                'seq' => ['state_intervals' => 0, 'downtime_logs' => 0, 'commands' => 0, 'admins' => 1, 'backtest_jobs' => 0, 'algo_clients' => 0, 'algo_commands' => 0],
+            ];
+            $this->saveJson($data);
+        }
+    }
+
+    private function loadJson(): array
+    {
+        $raw = @file_get_contents(JSON_FALLBACK_PATH);
+        $decoded = $raw ? json_decode($raw, true) : null;
+        if (!is_array($decoded)) {
+            $this->initJsonFallback();
+            $decoded = json_decode((string)file_get_contents(JSON_FALLBACK_PATH), true);
+        }
+        return $decoded;
+    }
+
+    private function saveJson(array $data): void
+    {
+        $data['downtime_logs'] = array_slice($data['downtime_logs'] ?? [], -10);
+        $cutoff = time() - 60;
+        $data['commands'] = array_values(array_filter($data['commands'] ?? [], function ($c) use ($cutoff) {
+            return ($c['status'] ?? 'PENDING') === 'PENDING' || (($c['completed_at'] ?? time()) >= $cutoff);
+        }));
+        @file_put_contents(JSON_FALLBACK_PATH, json_encode($data, JSON_PRETTY_PRINT), LOCK_EX);
+    }
+
+    // ---------- Zero-Bloat Auto-Cleansing ----------
+    public function pruneZeroBloat(): void
+    {
+        if (!$this->isSqlite()) {
+            return;
+        }
+        $this->pdo->exec("
+            DELETE FROM downtime_logs
+            WHERE id NOT IN (SELECT id FROM downtime_logs ORDER BY id DESC LIMIT 10)
+        ");
+        $cutoff = time() - 60;
+        $stmt = $this->pdo->prepare("
+            DELETE FROM commands
+            WHERE status != 'PENDING' AND completed_at IS NOT NULL AND completed_at < :cutoff
+        ");
+        $stmt->execute([':cutoff' => $cutoff]);
+        $s2 = $this->pdo->prepare("DELETE FROM sessions WHERE expires_at < :now");
+        $s2->execute([':now' => time()]);
+    }
+
+    // ---------- Monthly State Intervals & Automatic Static Month Rollover ----------
+    public function rolloverOldMonths(string $currentMonthKey): void
+    {
+        if (!$this->isSqlite()) {
+            return;
+        }
+        $stmt = $this->pdo->prepare("
+            SELECT DISTINCT month_key FROM (
+                SELECT month_key FROM state_intervals WHERE month_key < :cur1
+                UNION
+                SELECT month_key FROM energy_daily WHERE month_key < :cur2
+            ) ORDER BY month_key ASC
+        ");
+        $stmt->execute([':cur1' => $currentMonthKey, ':cur2' => $currentMonthKey]);
+        $oldMonths = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        if (empty($oldMonths)) {
+            return;
+        }
+
+        $nowIso = gmdate('c');
+        $rateBdt = $this->getKwhRateBdt();
+        foreach ($oldMonths as $mk) {
+            $agg = $this->pdo->prepare("
+                SELECT
+                    COALESCE(SUM(CASE WHEN state_type = 'ACTIVE' THEN duration_sec ELSE 0 END), 0) AS active_sec,
+                    COALESCE(SUM(CASE WHEN state_type = 'NIGHT_SLEEP' THEN duration_sec ELSE 0 END), 0) AS night_sleep_sec,
+                    COALESCE(SUM(CASE WHEN state_type = 'POWER_CUT_SLEEP' THEN duration_sec ELSE 0 END), 0) AS power_cut_sleep_sec,
+                    COALESCE(SUM(CASE WHEN state_type = 'OFFLINE_GAP' THEN duration_sec ELSE 0 END), 0) AS offline_gap_sec,
+                    COALESCE(SUM(CASE WHEN state_type = 'POWER_CUT_SLEEP' THEN 1 ELSE 0 END), 0) AS power_cut_count
+                FROM state_intervals
+                WHERE month_key = :mk
+            ");
+            $agg->execute([':mk' => $mk]);
+            $row = $agg->fetch() ?: [];
+
+            $mStmt = $this->pdo->prepare("SELECT cpu_sum, ram_sum, sample_count FROM month_metrics WHERE month_key = :mk");
+            $mStmt->execute([':mk' => $mk]);
+            $mRow = $mStmt->fetch();
+            $avgCpu = ($mRow && (int)$mRow['sample_count'] > 0) ? round(((float)$mRow['cpu_sum']) / (int)$mRow['sample_count'], 1) : null;
+            $avgRam = ($mRow && (int)$mRow['sample_count'] > 0) ? round(((float)$mRow['ram_sum']) / (int)$mRow['sample_count'], 1) : null;
+
+            $eStmt = $this->pdo->prepare("SELECT COALESCE(SUM(total_wh), 0) AS sum_wh FROM energy_daily WHERE month_key = :mk");
+            $eStmt->execute([':mk' => $mk]);
+            $sumWh = (float)($eStmt->fetchColumn() ?: 0);
+            $totalKwh = round($sumWh / 1000.0, 3);
+            $totalCostBdt = round($totalKwh * $rateBdt, 2);
+
+            $ins = $this->pdo->prepare("
+                INSERT OR REPLACE INTO monthly_archives (
+                    month_key, active_sec, night_sleep_sec, power_cut_sleep_sec,
+                    offline_gap_sec, power_cut_count, avg_cpu, avg_ram,
+                    total_kwh, total_cost_bdt, kwh_rate_bdt, archived_at
+                ) VALUES (:mk, :act, :ns, :pc, :og, :pcc, :cpu, :ram, :kwh, :cost, :rate, :at)
+            ");
+            $ins->execute([
+                ':mk' => $mk,
+                ':act' => (int)($row['active_sec'] ?? 0),
+                ':ns' => (int)($row['night_sleep_sec'] ?? 0),
+                ':pc' => (int)($row['power_cut_sleep_sec'] ?? 0),
+                ':og' => (int)($row['offline_gap_sec'] ?? 0),
+                ':pcc' => (int)($row['power_cut_count'] ?? 0),
+                ':cpu' => $avgCpu,
+                ':ram' => $avgRam,
+                ':kwh' => $totalKwh,
+                ':cost' => $totalCostBdt,
+                ':rate' => $rateBdt,
+                ':at' => $nowIso,
+            ]);
+
+            // Permanently prune raw state intervals, daily energy & temp accumulators from archived month
+            $del = $this->pdo->prepare("DELETE FROM state_intervals WHERE month_key = :mk");
+            $del->execute([':mk' => $mk]);
+            $delE = $this->pdo->prepare("DELETE FROM energy_daily WHERE month_key = :mk");
+            $delE->execute([':mk' => $mk]);
+            $delM = $this->pdo->prepare("DELETE FROM month_metrics WHERE month_key = :mk");
+            $delM->execute([':mk' => $mk]);
+        }
+    }
+
+    public function recordStateHeartbeat(
+        int $nowUnix,
+        string $stateType,
+        ?float $cpuPercent = null,
+        ?float $ramPercent = null,
+        string $reason = ''
+    ): void {
+        $validTypes = ['ACTIVE', 'TRYING_ACTIVE', 'NIGHT_SLEEP', 'POWER_CUT_SLEEP', 'OFFLINE_GAP'];
+        $stateType = in_array($stateType, $validTypes, true) ? $stateType : 'ACTIVE';
+        $curMonth = self::bdtMonthKey($nowUnix);
+
+        if (!$this->isSqlite()) {
+            return;
+        }
+
+        // 1. Archive & purge any previous finished months
+        $this->rolloverOldMonths($curMonth);
+
+        // 2. Accumulate lightweight CPU/RAM running average for current month
+        if ($cpuPercent !== null && $ramPercent !== null) {
+            $mUp = $this->pdo->prepare("
+                INSERT INTO month_metrics (month_key, cpu_sum, ram_sum, sample_count)
+                VALUES (:mk, :cpu, :ram, 1)
+                ON CONFLICT(month_key) DO UPDATE SET
+                    cpu_sum = cpu_sum + excluded.cpu_sum,
+                    ram_sum = ram_sum + excluded.ram_sum,
+                    sample_count = sample_count + 1
+            ");
+            $mUp->execute([':mk' => $curMonth, ':cpu' => $cpuPercent, ':ram' => $ramPercent]);
+        }
+
+        // 3. Extend open interval IN PLACE (zero bloat!) or insert transition/gap row
+        $last = $this->pdo->query("SELECT * FROM state_intervals ORDER BY id DESC LIMIT 1")->fetch();
+        if (!$last) {
+            $this->insertStateInterval($curMonth, $stateType, $nowUnix, $nowUnix, 0, $reason ?: $stateType);
+            return;
+        }
+
+        $lastId = (int)$last['id'];
+        $lastMonth = (string)$last['month_key'];
+        $lastType = (string)$last['state_type'];
+        $lastStart = (int)$last['start_unix'];
+        $lastEnd = (int)$last['end_unix'];
+        $gap = max(0, $nowUnix - $lastEnd);
+
+        if ($gap > 30) {
+            // Classify the gap accurately with human-readable cause
+            if ($lastType === 'NIGHT_SLEEP') {
+                $gapType = 'NIGHT_SLEEP';
+                $gapReason = 'Scheduled Night Sleep (9 PM - 12 PM BDT)';
+            } elseif ($lastType === 'POWER_CUT_SLEEP') {
+                $gapType = 'POWER_CUT_SLEEP';
+                $gapReason = 'AC Power Cut (Battery S3 Sleep)';
+            } elseif ($gap <= 90) {
+                $gapType = 'OFFLINE_GAP';
+                $gapReason = 'Brief Sentinel Restart or Wi-Fi Flicker';
+            } else {
+                $gapType = 'OFFLINE_GAP';
+                $gapReason = 'Wi-Fi / Internet Drop or Unexpected Shutdown';
+            }
+
+            if ($lastType === $gapType && $lastMonth === $curMonth) {
+                $this->extendStateInterval($lastId, $nowUnix, max(0, $nowUnix - $lastStart), $gapReason);
+            } else {
+                $this->insertStateInterval($curMonth, $gapType, $lastEnd, $nowUnix, $gap, $gapReason);
+            }
+
+            if ($stateType !== $gapType) {
+                $this->insertStateInterval($curMonth, $stateType, $nowUnix, $nowUnix, 0, $reason ?: $stateType);
+            }
+            return;
+        }
+
+        // Normal 3s heartbeat (gap <= 30s): extend in-place if same state & same month
+        if ($lastType === $stateType && $lastMonth === $curMonth) {
+            $this->extendStateInterval($lastId, $nowUnix, max(0, $nowUnix - $lastStart), $reason ?: (string)$last['reason']);
+        } else {
+            $this->insertStateInterval($curMonth, $stateType, $nowUnix, $nowUnix, 0, $reason ?: $stateType);
+        }
+    }
+
+    private function insertStateInterval(
+        string $monthKey,
+        string $stateType,
+        int $startUnix,
+        int $endUnix,
+        int $durationSec,
+        string $reason
+    ): void {
+        $stmt = $this->pdo->prepare("
+            INSERT INTO state_intervals (month_key, state_type, start_unix, end_unix, duration_sec, reason)
+            VALUES (:mk, :st, :s, :e, :d, :r)
+        ");
+        $stmt->execute([
+            ':mk' => $monthKey,
+            ':st' => $stateType,
+            ':s' => $startUnix,
+            ':e' => $endUnix,
+            ':d' => max(0, $durationSec),
+            ':r' => $reason,
+        ]);
+    }
+
+    private function extendStateInterval(int $id, int $endUnix, int $durationSec, ?string $reason = null): void
+    {
+        if ($reason !== null && $reason !== '') {
+            $stmt = $this->pdo->prepare("
+                UPDATE state_intervals SET end_unix = :e, duration_sec = :d, reason = :r WHERE id = :id
+            ");
+            $stmt->execute([':e' => $endUnix, ':d' => max(0, $durationSec), ':r' => $reason, ':id' => $id]);
+            return;
+        }
+        $stmt = $this->pdo->prepare("
+            UPDATE state_intervals SET end_unix = :e, duration_sec = :d WHERE id = :id
+        ");
+        $stmt->execute([':e' => $endUnix, ':d' => max(0, $durationSec), ':id' => $id]);
+    }
+
+    public function getCurrentMonthIntervals(string $monthKey): array
+    {
+        if (!$this->isSqlite()) {
+            return [];
+        }
+        $stmt = $this->pdo->prepare("SELECT * FROM state_intervals WHERE month_key = :mk ORDER BY id ASC");
+        $stmt->execute([':mk' => $monthKey]);
+        return $stmt->fetchAll();
+    }
+
+    public function getRecentStateEvents(string $monthKey, int $limit = 15): array
+    {
+        if (!$this->isSqlite()) {
+            return [];
+        }
+        $stmt = $this->pdo->prepare("SELECT * FROM state_intervals WHERE month_key = :mk ORDER BY id DESC LIMIT :lim");
+        $stmt->bindValue(':mk', $monthKey, PDO::PARAM_STR);
+        $stmt->bindValue(':lim', min(max(1, $limit), 30), PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll();
+    }
+
+    public function getMonthlyArchives(): array
+    {
+        if (!$this->isSqlite()) {
+            return [];
+        }
+        return $this->pdo->query("SELECT * FROM monthly_archives ORDER BY month_key DESC")->fetchAll();
+    }
+
+    // ---------- Settings & Daily Energy Ledger (Zero-Bloat, Current Month Only) ----------
+    public function getKwhRateBdt(): float
+    {
+        if (!$this->isSqlite()) {
+            return DEFAULT_KWH_RATE_BDT;
+        }
+        $stmt = $this->pdo->prepare("SELECT value FROM settings WHERE key = 'kwh_rate_bdt' LIMIT 1");
+        $stmt->execute();
+        $v = $stmt->fetchColumn();
+        $rate = ($v !== false) ? (float)$v : DEFAULT_KWH_RATE_BDT;
+        return ($rate > 0 && $rate <= 500) ? round($rate, 2) : DEFAULT_KWH_RATE_BDT;
+    }
+
+    public function setKwhRateBdt(float $rate): float
+    {
+        $clean = round($rate, 2);
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                INSERT INTO settings (key, value, updated_at) VALUES ('kwh_rate_bdt', :v, :now)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+            ");
+            $stmt->execute([':v' => (string)$clean, ':now' => gmdate('c')]);
+        }
+        return $clean;
+    }
+
+    public function recordEnergySample(int $nowUnix, int $dtSec, float $watts, bool $isNightSleep = false): void
+    {
+        if (!$this->isSqlite() || $dtSec <= 0 || $watts < 0) {
+            return;
+        }
+        $dayKey = self::bdtDayKey($nowUnix);
+        $monthKey = self::bdtMonthKey($nowUnix);
+        $deltaWh = ($watts * $dtSec) / 3600.0;
+        $activeWh = $isNightSleep ? 0.0 : $deltaWh;
+        $sleepWh = $isNightSleep ? $deltaWh : 0.0;
+
+        $stmt = $this->pdo->prepare("
+            INSERT INTO energy_daily (day_key, month_key, active_wh, sleep_wh, total_wh, sample_watts_sum, sample_count)
+            VALUES (:dk, :mk, :awh, :swh, :twh, :w, 1)
+            ON CONFLICT(day_key) DO UPDATE SET
+                active_wh = active_wh + excluded.active_wh,
+                sleep_wh = sleep_wh + excluded.sleep_wh,
+                total_wh = total_wh + excluded.total_wh,
+                sample_watts_sum = sample_watts_sum + excluded.sample_watts_sum,
+                sample_count = sample_count + 1
+        ");
+        $stmt->execute([
+            ':dk' => $dayKey,
+            ':mk' => $monthKey,
+            ':awh' => $activeWh,
+            ':swh' => $sleepWh,
+            ':twh' => $deltaWh,
+            ':w' => $watts,
+        ]);
+    }
+
+    public function getEnergySummary(int $nowUnix): array
+    {
+        $rate = $this->getKwhRateBdt();
+        $todayKey = self::bdtDayKey($nowUnix);
+        $weekStartKey = self::bdtDayKey($nowUnix - (6 * 86400));
+        $monthKey = self::bdtMonthKey($nowUnix);
+
+        $todayWh = 0.0;
+        $weekWh = 0.0;
+        $monthWh = 0.0;
+
+        if ($this->isSqlite()) {
+            $s1 = $this->pdo->prepare("SELECT COALESCE(total_wh, 0) FROM energy_daily WHERE day_key = :dk");
+            $s1->execute([':dk' => $todayKey]);
+            $todayWh = (float)($s1->fetchColumn() ?: 0);
+
+            $s2 = $this->pdo->prepare("SELECT COALESCE(SUM(total_wh), 0) FROM energy_daily WHERE day_key >= :wk AND day_key <= :tk");
+            $s2->execute([':wk' => $weekStartKey, ':tk' => $todayKey]);
+            $weekWh = (float)($s2->fetchColumn() ?: 0);
+
+            $s3 = $this->pdo->prepare("SELECT COALESCE(SUM(total_wh), 0) FROM energy_daily WHERE month_key = :mk");
+            $s3->execute([':mk' => $monthKey]);
+            $monthWh = (float)($s3->fetchColumn() ?: 0);
+        }
+
+        $todayKwh = round($todayWh / 1000.0, 3);
+        $weekKwh = round($weekWh / 1000.0, 3);
+        $monthKwh = round($monthWh / 1000.0, 3);
+
+        return [
+            'kwh_rate_bdt' => $rate,
+            'today' => [
+                'kwh' => $todayKwh,
+                'cost_bdt' => round($todayKwh * $rate, 2),
+            ],
+            'this_week' => [
+                'kwh' => $weekKwh,
+                'cost_bdt' => round($weekKwh * $rate, 2),
+            ],
+            'this_month' => [
+                'month_key' => $monthKey,
+                'kwh' => $monthKwh,
+                'cost_bdt' => round($monthKwh * $rate, 2),
+            ],
+        ];
+    }
+
+    // ---------- Live Snapshot (SINGLE ROW id=1) ----------
+    public function getSnapshot(): array
+    {
+        if ($this->isSqlite()) {
+            $row = $this->pdo->query("SELECT * FROM live_snapshot WHERE id = 1")->fetch();
+            return $row ?: [];
+        }
+        $data = $this->loadJson();
+        return $data['live_snapshot'] ?? [];
+    }
+
+    public function upsertSnapshot(array $fields): void
+    {
+        $current = $this->getSnapshot();
+        $nowIso = gmdate('c');
+
+        $vpsStatus = $fields['vps_status'] ?? ($current['vps_status'] ?? 'ONLINE');
+        $stateCode = $fields['state_code'] ?? ($current['state_code'] ?? 'ACTIVE');
+        $stateReason = array_key_exists('state_reason', $fields) ? (string)$fields['state_reason'] : (string)($current['state_reason'] ?? '');
+        $vpsMode = $fields['vps_mode'] ?? ($current['vps_mode'] ?? 'SCHEDULED_12_21');
+        $lidState = $fields['lid_state'] ?? ($current['lid_state'] ?? 'UNKNOWN');
+        $lastHeartbeat = $fields['last_heartbeat'] ?? ($current['last_heartbeat'] ?? time());
+        $nextWakeIso = array_key_exists('next_wake_iso', $fields) ? $fields['next_wake_iso'] : ($current['next_wake_iso'] ?? null);
+        $powerJson = array_key_exists('power_json', $fields) ? $fields['power_json'] : ($current['power_json'] ?? null);
+        $sysHealthJson = array_key_exists('system_health_json', $fields) ? $fields['system_health_json'] : ($current['system_health_json'] ?? null);
+        $mt5ConnJson = array_key_exists('mt5_connection_json', $fields) ? $fields['mt5_connection_json'] : ($current['mt5_connection_json'] ?? null);
+        $accountJson = array_key_exists('account_json', $fields) ? $fields['account_json'] : ($current['account_json'] ?? null);
+        $positionsJson = array_key_exists('positions_json', $fields) ? $fields['positions_json'] : ($current['positions_json'] ?? '[]');
+        $symbolsJson = (array_key_exists('symbols_json', $fields) && $fields['symbols_json'] !== null)
+            ? $fields['symbols_json']
+            : ($current['symbols_json'] ?? '[]');
+        $mt5Error = array_key_exists('mt5_error', $fields) ? $fields['mt5_error'] : ($current['mt5_error'] ?? null);
+
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                INSERT OR REPLACE INTO live_snapshot (
+                    id, vps_status, state_code, state_reason, vps_mode, lid_state, last_heartbeat, next_wake_iso,
+                    power_json, system_health_json, mt5_connection_json,
+                    account_json, positions_json, symbols_json, mt5_error, updated_at
+                ) VALUES (1, :st, :sc, :sr, :md, :lid, :hb, :nw, :pw, :sh, :mc, :ac, :ps, :sy, :er, :up)
+            ");
+            $stmt->execute([
+                ':st' => $vpsStatus,
+                ':sc' => $stateCode,
+                ':sr' => $stateReason,
+                ':md' => $vpsMode,
+                ':lid' => $lidState,
+                ':hb' => (int)$lastHeartbeat,
+                ':nw' => $nextWakeIso,
+                ':pw' => $powerJson,
+                ':sh' => $sysHealthJson,
+                ':mc' => $mt5ConnJson,
+                ':ac' => $accountJson,
+                ':ps' => $positionsJson,
+                ':sy' => $symbolsJson,
+                ':er' => $mt5Error,
+                ':up' => $nowIso,
+            ]);
+            $this->pruneZeroBloat();
+            return;
+        }
+
+        $data = $this->loadJson();
+        $data['live_snapshot'] = [
+            'id' => 1,
+            'vps_status' => $vpsStatus,
+            'state_code' => $stateCode,
+            'vps_mode' => $vpsMode,
+            'lid_state' => $lidState,
+            'last_heartbeat' => (int)$lastHeartbeat,
+            'next_wake_iso' => $nextWakeIso,
+            'power_json' => $powerJson,
+            'system_health_json' => $sysHealthJson,
+            'mt5_connection_json' => $mt5ConnJson,
+            'account_json' => $accountJson,
+            'positions_json' => $positionsJson,
+            'symbols_json' => $symbolsJson,
+            'mt5_error' => $mt5Error,
+            'updated_at' => $nowIso,
+        ];
+        $this->saveJson($data);
+    }
+
+    public function setVpsMode(string $mode): void
+    {
+        $this->upsertSnapshot(['vps_mode' => $mode]);
+    }
+
+    // ---------- Downtime Logs (Max 10 rows) ----------
+    public function syncDowntimeLogs(array $logs): void
+    {
+        if (empty($logs)) {
+            return;
+        }
+        $trimmed = array_slice($logs, 0, 10);
+        if ($this->isSqlite()) {
+            $this->pdo->exec("DELETE FROM downtime_logs");
+            $ins = $this->pdo->prepare("
+                INSERT INTO downtime_logs (started_at, ended_at, duration_seconds, reason, created_at)
+                VALUES (:s, :e, :d, :r, :c)
+            ");
+            foreach (array_reverse($trimmed) as $row) {
+                $ins->execute([
+                    ':s' => (string)($row['started_at'] ?? gmdate('c')),
+                    ':e' => $row['ended_at'] ?? null,
+                    ':d' => (int)($row['duration_seconds'] ?? 0),
+                    ':r' => (string)($row['reason'] ?? 'UNKNOWN'),
+                    ':c' => (string)($row['created_at'] ?? gmdate('c')),
+                ]);
+            }
+            $this->pruneZeroBloat();
+            return;
+        }
+        $data = $this->loadJson();
+        $data['downtime_logs'] = array_reverse($trimmed);
+        $this->saveJson($data);
+    }
+
+    public function recordDowntime(string $startedAt, ?string $endedAt, int $durationSeconds, string $reason): void
+    {
+        $nowIso = gmdate('c');
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                INSERT INTO downtime_logs (started_at, ended_at, duration_seconds, reason, created_at)
+                VALUES (:s, :e, :d, :r, :c)
+            ");
+            $stmt->execute([
+                ':s' => $startedAt,
+                ':e' => $endedAt,
+                ':d' => $durationSeconds,
+                ':r' => $reason,
+                ':c' => $nowIso,
+            ]);
+            $this->pruneZeroBloat();
+            return;
+        }
+        $data = $this->loadJson();
+        $data['seq']['downtime_logs'] = ($data['seq']['downtime_logs'] ?? 0) + 1;
+        $data['downtime_logs'][] = [
+            'id' => $data['seq']['downtime_logs'],
+            'started_at' => $startedAt,
+            'ended_at' => $endedAt,
+            'duration_seconds' => $durationSeconds,
+            'reason' => $reason,
+            'created_at' => $nowIso,
+        ];
+        $this->saveJson($data);
+    }
+
+    public function getDowntimeLogs(int $limit = 10): array
+    {
+        $limit = min(max(1, $limit), 10);
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("SELECT * FROM downtime_logs ORDER BY id DESC LIMIT :lim");
+            $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+            $stmt->execute();
+            return $stmt->fetchAll();
+        }
+        $data = $this->loadJson();
+        return array_slice(array_reverse($data['downtime_logs'] ?? []), 0, $limit);
+    }
+
+    // ---------- Remote Commands Queue (Auto-pruned 60s after completion) ----------
+    public function enqueueCommand(string $action, array $payload = []): array
+    {
+        $now = time();
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                INSERT INTO commands (action, payload_json, status, created_at)
+                VALUES (:a, :p, 'PENDING', :t)
+            ");
+            $stmt->execute([
+                ':a' => strtoupper($action),
+                ':p' => json_encode($payload),
+                ':t' => $now,
+            ]);
+            $id = (int)$this->pdo->lastInsertId();
+            $this->pruneZeroBloat();
+            return ['id' => $id, 'action' => strtoupper($action), 'payload' => $payload, 'status' => 'PENDING', 'created_at' => $now];
+        }
+        $data = $this->loadJson();
+        $data['seq']['commands'] = ($data['seq']['commands'] ?? 0) + 1;
+        $cmd = [
+            'id' => $data['seq']['commands'],
+            'action' => strtoupper($action),
+            'payload_json' => json_encode($payload),
+            'status' => 'PENDING',
+            'result_json' => null,
+            'message' => null,
+            'created_at' => $now,
+            'completed_at' => null,
+        ];
+        $data['commands'][] = $cmd;
+        $this->saveJson($data);
+        return ['id' => $cmd['id'], 'action' => $cmd['action'], 'payload' => $payload, 'status' => 'PENDING', 'created_at' => $now];
+    }
+
+    public function getPendingCommands(): array
+    {
+        if ($this->isSqlite()) {
+            $rows = $this->pdo->query("SELECT * FROM commands WHERE status = 'PENDING' ORDER BY id ASC")->fetchAll();
+        } else {
+            $data = $this->loadJson();
+            $rows = array_values(array_filter($data['commands'] ?? [], fn($c) => ($c['status'] ?? '') === 'PENDING'));
+        }
+        return array_map(function ($r) {
+            return [
+                'id' => (int)$r['id'],
+                'action' => $r['action'],
+                'payload' => $r['payload_json'] ? json_decode($r['payload_json'], true) : [],
+                'status' => $r['status'],
+                'created_at' => (int)$r['created_at'],
+            ];
+        }, $rows);
+    }
+
+    public function completeCommand(int $id, string $status, $result, string $message): bool
+    {
+        $now = time();
+        $status = in_array(strtoupper($status), ['COMPLETED', 'FAILED'], true) ? strtoupper($status) : 'COMPLETED';
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                UPDATE commands
+                SET status = :st, result_json = :res, message = :msg, completed_at = :comp
+                WHERE id = :id
+            ");
+            $stmt->execute([
+                ':st' => $status,
+                ':res' => json_encode($result),
+                ':msg' => $message,
+                ':comp' => $now,
+                ':id' => $id,
+            ]);
+            $this->pruneZeroBloat();
+            return $stmt->rowCount() > 0;
+        }
+        $data = $this->loadJson();
+        $found = false;
+        foreach ($data['commands'] as &$c) {
+            if ((int)$c['id'] === $id) {
+                $c['status'] = $status;
+                $c['result_json'] = json_encode($result);
+                $c['message'] = $message;
+                $c['completed_at'] = $now;
+                $found = true;
+                break;
+            }
+        }
+        $this->saveJson($data);
+        return $found;
+    }
+
+    public function getCommandById(int $id): ?array
+    {
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("SELECT * FROM commands WHERE id = :id");
+            $stmt->execute([':id' => $id]);
+            $r = $stmt->fetch();
+        } else {
+            $data = $this->loadJson();
+            $r = null;
+            foreach ($data['commands'] ?? [] as $c) {
+                if ((int)$c['id'] === $id) {
+                    $r = $c;
+                    break;
+                }
+            }
+        }
+        if (!$r) {
+            return null;
+        }
+        return [
+            'id' => (int)$r['id'],
+            'action' => $r['action'],
+            'status' => $r['status'],
+            'result' => $r['result_json'] ? json_decode($r['result_json'], true) : null,
+            'message' => $r['message'],
+            'created_at' => (int)$r['created_at'],
+            'completed_at' => $r['completed_at'] ? (int)$r['completed_at'] : null,
+        ];
+    }
+
+    // ---------- Admins & Sessions ----------
+    public function findAdminByUsername(string $username): ?array
+    {
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("SELECT * FROM admins WHERE username = :u LIMIT 1");
+            $stmt->execute([':u' => $username]);
+            $row = $stmt->fetch();
+            return $row ?: null;
+        }
+        $data = $this->loadJson();
+        foreach ($data['admins'] ?? [] as $a) {
+            if (($a['username'] ?? '') === $username) {
+                return $a;
+            }
+        }
+        return null;
+    }
+
+    public function findAdminById(int $id): ?array
+    {
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("SELECT id, username, email, role, is_active, created_at FROM admins WHERE id = :id LIMIT 1");
+            $stmt->execute([':id' => $id]);
+            $row = $stmt->fetch();
+            return $row ?: null;
+        }
+        $data = $this->loadJson();
+        foreach ($data['admins'] ?? [] as $a) {
+            if ((int)$a['id'] === $id) {
+                unset($a['password_hash']);
+                return $a;
+            }
+        }
+        return null;
+    }
+
+    public function listAdmins(): array
+    {
+        if ($this->isSqlite()) {
+            return $this->pdo->query("SELECT id, username, email, role, is_active, created_at FROM admins ORDER BY id ASC")->fetchAll();
+        }
+        $data = $this->loadJson();
+        return array_map(function ($a) {
+            unset($a['password_hash']);
+            return $a;
+        }, $data['admins'] ?? []);
+    }
+
+    public function createAdmin(string $username, string $email, string $password, string $role = 'admin', int $isActive = 1): array
+    {
+        $hash = hash_user_password($password);
+        $nowIso = gmdate('c');
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                INSERT INTO admins (username, email, password_hash, role, is_active, created_at)
+                VALUES (:u, :e, :p, :r, :a, :c)
+            ");
+            $stmt->execute([':u' => $username, ':e' => $email, ':p' => $hash, ':r' => $role, ':a' => $isActive, ':c' => $nowIso]);
+            return $this->findAdminById((int)$this->pdo->lastInsertId());
+        }
+        $data = $this->loadJson();
+        foreach ($data['admins'] as $existing) {
+            if ($existing['username'] === $username) {
+                throw new RuntimeException('Username already exists');
+            }
+        }
+        $data['seq']['admins'] = ($data['seq']['admins'] ?? 1) + 1;
+        $row = [
+            'id' => $data['seq']['admins'],
+            'username' => $username,
+            'email' => $email,
+            'password_hash' => $hash,
+            'role' => $role,
+            'is_active' => $isActive,
+            'created_at' => $nowIso,
+        ];
+        $data['admins'][] = $row;
+        $this->saveJson($data);
+        unset($row['password_hash']);
+        return $row;
+    }
+
+    public function updateAdmin(int $id, array $fields): ?array
+    {
+        if ($this->isSqlite()) {
+            $sets = [];
+            $params = [':id' => $id];
+            if (isset($fields['username']) && $fields['username'] !== '') {
+                $sets[] = 'username = :u';
+                $params[':u'] = $fields['username'];
+            }
+            if (isset($fields['email'])) {
+                $sets[] = 'email = :e';
+                $params[':e'] = $fields['email'];
+            }
+            if (!empty($fields['password'])) {
+                $sets[] = 'password_hash = :p';
+                $params[':p'] = hash_user_password($fields['password']);
+            }
+            if (isset($fields['role'])) {
+                $sets[] = 'role = :r';
+                $params[':r'] = $fields['role'];
+            }
+            if (isset($fields['is_active'])) {
+                $sets[] = 'is_active = :a';
+                $params[':a'] = (int)$fields['is_active'];
+            }
+            if (!empty($sets)) {
+                $sql = 'UPDATE admins SET ' . implode(', ', $sets) . ' WHERE id = :id';
+                $stmt = $this->pdo->prepare($sql);
+                $stmt->execute($params);
+            }
+            return $this->findAdminById($id);
+        }
+        $data = $this->loadJson();
+        foreach ($data['admins'] as &$a) {
+            if ((int)$a['id'] === $id) {
+                if (!empty($fields['username'])) $a['username'] = $fields['username'];
+                if (isset($fields['email'])) $a['email'] = $fields['email'];
+                if (!empty($fields['password'])) $a['password_hash'] = hash_user_password($fields['password']);
+                if (isset($fields['role'])) $a['role'] = $fields['role'];
+                if (isset($fields['is_active'])) $a['is_active'] = (int)$fields['is_active'];
+                $this->saveJson($data);
+                unset($a['password_hash']);
+                return $a;
+            }
+        }
+        return null;
+    }
+
+    public function deleteAdmin(int $id): bool
+    {
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("DELETE FROM admins WHERE id = :id");
+            $stmt->execute([':id' => $id]);
+            return $stmt->rowCount() > 0;
+        }
+        $data = $this->loadJson();
+        $before = count($data['admins']);
+        $data['admins'] = array_values(array_filter($data['admins'], fn($a) => (int)$a['id'] !== $id));
+        $this->saveJson($data);
+        return count($data['admins']) < $before;
+    }
+
+    public function createSession(int $adminId): string
+    {
+        $token = bin2hex(random_bytes(32));
+        $hash = hash('sha256', $token);
+        $now = time();
+        $exp = $now + TOKEN_TTL_SECONDS;
+
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("INSERT INTO sessions (token_hash, admin_id, expires_at, created_at) VALUES (:h, :a, :e, :c)");
+            $stmt->execute([':h' => $hash, ':a' => $adminId, ':e' => $exp, ':c' => $now]);
+            $this->pruneZeroBloat();
+            return $token;
+        }
+        $data = $this->loadJson();
+        $data['sessions'][$hash] = ['admin_id' => $adminId, 'expires_at' => $exp, 'created_at' => $now];
+        $this->saveJson($data);
+        return $token;
+    }
+
+    public function getAdminByToken(?string $token): ?array
+    {
+        if (!$token) {
+            return null;
+        }
+        $hash = hash('sha256', $token);
+        $now = time();
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("SELECT admin_id, expires_at FROM sessions WHERE token_hash = :h LIMIT 1");
+            $stmt->execute([':h' => $hash]);
+            $s = $stmt->fetch();
+            if (!$s || (int)$s['expires_at'] < $now) {
+                return null;
+            }
+            $admin = $this->findAdminById((int)$s['admin_id']);
+            return ($admin && (int)$admin['is_active'] === 1) ? $admin : null;
+        }
+        $data = $this->loadJson();
+        $s = $data['sessions'][$hash] ?? null;
+        if (!$s || (int)$s['expires_at'] < $now) {
+            return null;
+        }
+        $admin = $this->findAdminById((int)$s['admin_id']);
+        return ($admin && (int)$admin['is_active'] === 1) ? $admin : null;
+    }
+
+    public function revokeSession(?string $token): void
+    {
+        if (!$token) {
+            return;
+        }
+        $hash = hash('sha256', $token);
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("DELETE FROM sessions WHERE token_hash = :h");
+            $stmt->execute([':h' => $hash]);
+            return;
+        }
+        $data = $this->loadJson();
+        unset($data['sessions'][$hash]);
+        $this->saveJson($data);
+    }
+
+    // ---------- Risk Models Registry (Synced from Laptop VPS, Preserving Custom Configs) ----------
+    private function formatRiskModelRow(array $row): array
+    {
+        $defaultCfg = !empty($row['default_config_json']) ? json_decode((string)$row['default_config_json'], true) : [];
+        $savedCfg = !empty($row['saved_config_json']) ? json_decode((string)$row['saved_config_json'], true) : null;
+        $schema = !empty($row['schema_json']) ? json_decode((string)$row['schema_json'], true) : null;
+        if (!is_array($defaultCfg)) {
+            $defaultCfg = [];
+        }
+        if (!is_array($savedCfg)) {
+            $savedCfg = null;
+        }
+        return [
+            'model_id' => (string)$row['model_id'],
+            'display_name' => (string)$row['display_name'],
+            'description' => (string)($row['description'] ?? ''),
+            'default_config' => $defaultCfg,
+            'saved_config' => $savedCfg ?? $defaultCfg,
+            'has_custom_config' => $savedCfg !== null,
+            'config_schema' => is_array($schema) ? $schema : null,
+            'updated_at' => (string)($row['updated_at'] ?? ''),
+        ];
+    }
+
+    public function upsertRiskModels(array $models): void
+    {
+        $nowIso = gmdate('c');
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                INSERT INTO risk_models (
+                    model_id, display_name, description, default_config_json, saved_config_json, schema_json, updated_at
+                ) VALUES (:id, :name, :desc, :def, NULL, :schema, :up)
+                ON CONFLICT(model_id) DO UPDATE SET
+                    display_name = excluded.display_name,
+                    description = excluded.description,
+                    default_config_json = excluded.default_config_json,
+                    schema_json = excluded.schema_json,
+                    updated_at = excluded.updated_at
+            ");
+            foreach ($models as $m) {
+                if (!is_array($m)) {
+                    continue;
+                }
+                $modelId = trim((string)($m['model_id'] ?? ''));
+                if ($modelId === '') {
+                    continue;
+                }
+                $displayName = trim((string)($m['display_name'] ?? $modelId));
+                $description = (string)($m['description'] ?? '');
+                $defJson = json_encode($m['default_config'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                $schemaJson = array_key_exists('config_schema', $m) && $m['config_schema'] !== null
+                    ? json_encode($m['config_schema'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                    : null;
+                $stmt->execute([
+                    ':id' => $modelId,
+                    ':name' => $displayName,
+                    ':desc' => $description,
+                    ':def' => $defJson,
+                    ':schema' => $schemaJson,
+                    ':up' => $nowIso,
+                ]);
+            }
+            return;
+        }
+
+        $data = $this->loadJson();
+        if (!isset($data['risk_models']) || !is_array($data['risk_models'])) {
+            $data['risk_models'] = [];
+        }
+        foreach ($models as $m) {
+            if (!is_array($m)) {
+                continue;
+            }
+            $modelId = trim((string)($m['model_id'] ?? ''));
+            if ($modelId === '') {
+                continue;
+            }
+            $existingSaved = $data['risk_models'][$modelId]['saved_config_json'] ?? null;
+            $data['risk_models'][$modelId] = [
+                'model_id' => $modelId,
+                'display_name' => trim((string)($m['display_name'] ?? $modelId)),
+                'description' => (string)($m['description'] ?? ''),
+                'default_config_json' => json_encode($m['default_config'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'saved_config_json' => $existingSaved,
+                'schema_json' => array_key_exists('config_schema', $m) && $m['config_schema'] !== null
+                    ? json_encode($m['config_schema'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                    : null,
+                'updated_at' => $nowIso,
+            ];
+        }
+        $this->saveJson($data);
+    }
+
+    public function listRiskModels(): array
+    {
+        if ($this->isSqlite()) {
+            $rows = $this->pdo->query("SELECT * FROM risk_models ORDER BY display_name ASC, model_id ASC")->fetchAll();
+            return array_map(fn($r) => $this->formatRiskModelRow($r), $rows);
+        }
+        $data = $this->loadJson();
+        $rows = array_values($data['risk_models'] ?? []);
+        usort($rows, fn($a, $b) => strcmp((string)($a['display_name'] ?? ''), (string)($b['display_name'] ?? '')));
+        return array_map(fn($r) => $this->formatRiskModelRow($r), $rows);
+    }
+
+    public function getRiskModelById(string $modelId): ?array
+    {
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("SELECT * FROM risk_models WHERE model_id = :id LIMIT 1");
+            $stmt->execute([':id' => $modelId]);
+            $row = $stmt->fetch();
+            return $row ? $this->formatRiskModelRow($row) : null;
+        }
+        $data = $this->loadJson();
+        $row = $data['risk_models'][$modelId] ?? null;
+        return is_array($row) ? $this->formatRiskModelRow($row) : null;
+    }
+
+    public function saveRiskModelConfig(string $modelId, ?array $config, bool $reset = false): ?array
+    {
+        $nowIso = gmdate('c');
+        $savedJson = $reset ? null : json_encode($config ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                UPDATE risk_models
+                SET saved_config_json = :cfg, updated_at = :up
+                WHERE model_id = :id
+            ");
+            $stmt->execute([
+                ':cfg' => $savedJson,
+                ':up' => $nowIso,
+                ':id' => $modelId,
+            ]);
+            if ($stmt->rowCount() === 0 && $this->getRiskModelById($modelId) === null) {
+                return null;
+            }
+            return $this->getRiskModelById($modelId);
+        }
+
+        $data = $this->loadJson();
+        if (!isset($data['risk_models'][$modelId])) {
+            return null;
+        }
+        $data['risk_models'][$modelId]['saved_config_json'] = $savedJson;
+        $data['risk_models'][$modelId]['updated_at'] = $nowIso;
+        $this->saveJson($data);
+        return $this->formatRiskModelRow($data['risk_models'][$modelId]);
+    }
+
+    // ---------- Generic Quant Module Registry Helpers (Strategies, Daily Drawdown, Position Sizers) ----------
+    private function assertAllowedRegistryTable(string $table): string
+    {
+        $allowed = ['risk_models', 'strategies', 'daily_drawdown_models', 'position_sizers'];
+        if (!in_array($table, $allowed, true)) {
+            throw new InvalidArgumentException("Invalid registry table: {$table}");
+        }
+        return $table;
+    }
+
+    public function upsertRegistryModels(string $table, array $models): void
+    {
+        $tbl = $this->assertAllowedRegistryTable($table);
+        $nowIso = gmdate('c');
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                INSERT INTO {$tbl} (
+                    model_id, display_name, description, default_config_json, saved_config_json, schema_json, updated_at
+                ) VALUES (:id, :name, :desc, :def, NULL, :schema, :up)
+                ON CONFLICT(model_id) DO UPDATE SET
+                    display_name = excluded.display_name,
+                    description = excluded.description,
+                    default_config_json = excluded.default_config_json,
+                    schema_json = excluded.schema_json,
+                    updated_at = excluded.updated_at
+            ");
+            foreach ($models as $m) {
+                if (!is_array($m)) {
+                    continue;
+                }
+                $modelId = trim((string)($m['model_id'] ?? ''));
+                if ($modelId === '') {
+                    continue;
+                }
+                $displayName = trim((string)($m['display_name'] ?? $modelId));
+                $description = (string)($m['description'] ?? '');
+                $defJson = json_encode($m['default_config'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                $schemaJson = array_key_exists('config_schema', $m) && $m['config_schema'] !== null
+                    ? json_encode($m['config_schema'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                    : null;
+                $stmt->execute([
+                    ':id' => $modelId,
+                    ':name' => $displayName,
+                    ':desc' => $description,
+                    ':def' => $defJson,
+                    ':schema' => $schemaJson,
+                    ':up' => $nowIso,
+                ]);
+            }
+            return;
+        }
+
+        $data = $this->loadJson();
+        if (!isset($data[$tbl]) || !is_array($data[$tbl])) {
+            $data[$tbl] = [];
+        }
+        foreach ($models as $m) {
+            if (!is_array($m)) {
+                continue;
+            }
+            $modelId = trim((string)($m['model_id'] ?? ''));
+            if ($modelId === '') {
+                continue;
+            }
+            $existingSaved = $data[$tbl][$modelId]['saved_config_json'] ?? null;
+            $data[$tbl][$modelId] = [
+                'model_id' => $modelId,
+                'display_name' => trim((string)($m['display_name'] ?? $modelId)),
+                'description' => (string)($m['description'] ?? ''),
+                'default_config_json' => json_encode($m['default_config'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'saved_config_json' => $existingSaved,
+                'schema_json' => array_key_exists('config_schema', $m) && $m['config_schema'] !== null
+                    ? json_encode($m['config_schema'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                    : null,
+                'updated_at' => $nowIso,
+            ];
+        }
+        $this->saveJson($data);
+    }
+
+    public function listRegistryModels(string $table): array
+    {
+        $tbl = $this->assertAllowedRegistryTable($table);
+        if ($this->isSqlite()) {
+            $rows = $this->pdo->query("SELECT * FROM {$tbl} ORDER BY display_name ASC, model_id ASC")->fetchAll();
+            return array_map(fn($r) => $this->formatRiskModelRow($r), $rows);
+        }
+        $data = $this->loadJson();
+        $rows = array_values($data[$tbl] ?? []);
+        usort($rows, fn($a, $b) => strcmp((string)($a['display_name'] ?? ''), (string)($b['display_name'] ?? '')));
+        return array_map(fn($r) => $this->formatRiskModelRow($r), $rows);
+    }
+
+    public function getRegistryModelById(string $table, string $modelId): ?array
+    {
+        $tbl = $this->assertAllowedRegistryTable($table);
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("SELECT * FROM {$tbl} WHERE model_id = :id LIMIT 1");
+            $stmt->execute([':id' => $modelId]);
+            $row = $stmt->fetch();
+            return $row ? $this->formatRiskModelRow($row) : null;
+        }
+        $data = $this->loadJson();
+        $row = $data[$tbl][$modelId] ?? null;
+        return is_array($row) ? $this->formatRiskModelRow($row) : null;
+    }
+
+    public function saveRegistryModelConfig(string $table, string $modelId, ?array $config, bool $reset = false): ?array
+    {
+        $tbl = $this->assertAllowedRegistryTable($table);
+        $nowIso = gmdate('c');
+        $savedJson = $reset ? null : json_encode($config ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                UPDATE {$tbl}
+                SET saved_config_json = :cfg, updated_at = :up
+                WHERE model_id = :id
+            ");
+            $stmt->execute([
+                ':cfg' => $savedJson,
+                ':up' => $nowIso,
+                ':id' => $modelId,
+            ]);
+            if ($stmt->rowCount() === 0 && $this->getRegistryModelById($tbl, $modelId) === null) {
+                return null;
+            }
+            return $this->getRegistryModelById($tbl, $modelId);
+        }
+
+        $data = $this->loadJson();
+        if (!isset($data[$tbl][$modelId])) {
+            return null;
+        }
+        $data[$tbl][$modelId]['saved_config_json'] = $savedJson;
+        $data[$tbl][$modelId]['updated_at'] = $nowIso;
+        $this->saveJson($data);
+        return $this->formatRiskModelRow($data[$tbl][$modelId]);
+    }
+
+    // ---------- MT5 Symbols Catalog (Synced every 5 min from Laptop VPS) ----------
+    public function upsertMt5Symbols(array $symbols): void
+    {
+        if (empty($symbols)) {
+            return;
+        }
+        $nowIso = gmdate('c');
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                INSERT INTO mt5_symbols (name, description, category, path, updated_at)
+                VALUES (:n, :d, :c, :p, :u)
+                ON CONFLICT(name) DO UPDATE SET
+                    description = excluded.description,
+                    category = excluded.category,
+                    path = excluded.path,
+                    updated_at = excluded.updated_at
+            ");
+            foreach ($symbols as $s) {
+                if (!is_array($s)) {
+                    continue;
+                }
+                $name = trim((string)($s['name'] ?? ''));
+                if ($name === '') {
+                    continue;
+                }
+                $stmt->execute([
+                    ':n' => $name,
+                    ':d' => (string)($s['description'] ?? ''),
+                    ':c' => (string)($s['category'] ?? ''),
+                    ':p' => (string)($s['path'] ?? ''),
+                    ':u' => $nowIso,
+                ]);
+            }
+            return;
+        }
+        $data = $this->loadJson();
+        $map = [];
+        foreach ($symbols as $s) {
+            if (!is_array($s) || empty($s['name'])) {
+                continue;
+            }
+            $name = trim((string)$s['name']);
+            $map[$name] = [
+                'name' => $name,
+                'description' => (string)($s['description'] ?? ''),
+                'category' => (string)($s['category'] ?? ''),
+                'path' => (string)($s['path'] ?? ''),
+                'updated_at' => $nowIso,
+            ];
+        }
+        $data['mt5_symbols'] = array_values($map);
+        $this->saveJson($data);
+    }
+
+    public function searchMt5Symbols(string $q = '', int $limit = 150): array
+    {
+        $limit = min(max(1, $limit), 200);
+        $qTrim = trim($q);
+        if ($this->isSqlite()) {
+            if ($qTrim !== '') {
+                $like = '%' . $qTrim . '%';
+                $stmt = $this->pdo->prepare("
+                    SELECT name, description, category, path, updated_at
+                    FROM mt5_symbols
+                    WHERE name LIKE :q1 OR description LIKE :q2 OR category LIKE :q3
+                    ORDER BY
+                        CASE WHEN UPPER(name) LIKE UPPER(:prefix) THEN 0 ELSE 1 END,
+                        name ASC
+                    LIMIT :lim
+                ");
+                $stmt->bindValue(':q1', $like, PDO::PARAM_STR);
+                $stmt->bindValue(':q2', $like, PDO::PARAM_STR);
+                $stmt->bindValue(':q3', $like, PDO::PARAM_STR);
+                $stmt->bindValue(':prefix', $qTrim . '%', PDO::PARAM_STR);
+                $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+                $stmt->execute();
+                return $stmt->fetchAll();
+            }
+            $stmt = $this->pdo->prepare("
+                SELECT name, description, category, path, updated_at
+                FROM mt5_symbols
+                ORDER BY
+                    CASE
+                        WHEN UPPER(name) LIKE 'BTCUSD%' THEN 0
+                        WHEN UPPER(name) LIKE 'ETHUSD%' THEN 1
+                        WHEN UPPER(name) LIKE 'EURUSD%' THEN 2
+                        WHEN UPPER(name) LIKE 'GBPUSD%' THEN 3
+                        WHEN UPPER(name) LIKE 'USDJPY%' THEN 4
+                        WHEN category = 'Crypto' THEN 10
+                        WHEN category = 'Forex' THEN 20
+                        WHEN category = 'Indices' THEN 30
+                        WHEN category = 'Metals' THEN 40
+                        ELSE 50
+                    END,
+                    name ASC
+                LIMIT :lim
+            ");
+            $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+            $stmt->execute();
+            return $stmt->fetchAll();
+        }
+        $data = $this->loadJson();
+        $rows = $data['mt5_symbols'] ?? [];
+        if ($qTrim !== '') {
+            $ql = strtolower($qTrim);
+            $rows = array_values(array_filter($rows, fn($r) =>
+                str_contains(strtolower((string)($r['name'] ?? '')), $ql)
+                || str_contains(strtolower((string)($r['description'] ?? '')), $ql)
+                || str_contains(strtolower((string)($r['category'] ?? '')), $ql)
+            ));
+        }
+        return array_slice($rows, 0, $limit);
+    }
+
+    // ---------- Backtest Jobs Queue & History (Auto-pruned to latest 30 runs) ----------
+    private function formatBacktestJobRow(array $row, bool $includeFullResult = false): array
+    {
+        $config = !empty($row['config_json']) ? json_decode((string)$row['config_json'], true) : [];
+        $result = !empty($row['result_json']) ? json_decode((string)$row['result_json'], true) : null;
+        $out = [
+            'id' => (int)$row['id'],
+            'run_name' => (string)$row['run_name'],
+            'symbol' => (string)$row['symbol'],
+            'timeframe' => (string)$row['timeframe'],
+            'date_from' => (string)$row['date_from'],
+            'date_to' => (string)$row['date_to'],
+            'status' => (string)$row['status'],
+            'error_message' => $row['error_message'] ?? null,
+            'created_at' => (string)$row['created_at'],
+            'completed_at' => $row['completed_at'] ?? null,
+            'summary' => (is_array($result) && isset($result['summary'])) ? $result['summary'] : null,
+        ];
+        if ($includeFullResult) {
+            $out['config'] = is_array($config) ? $config : [];
+            $out['result'] = is_array($result) ? $result : null;
+        }
+        return $out;
+    }
+
+    private function pruneBacktestJobs(): void
+    {
+        if (!$this->isSqlite()) {
+            return;
+        }
+        $this->pdo->exec("
+            DELETE FROM backtest_jobs
+            WHERE id NOT IN (SELECT id FROM backtest_jobs ORDER BY id DESC LIMIT 30)
+        ");
+    }
+
+    public function createBacktestJob(
+        string $runName,
+        string $symbol,
+        string $timeframe,
+        string $dateFrom,
+        string $dateTo,
+        array $config
+    ): array {
+        $nowIso = gmdate('c');
+        $cfgJson = json_encode($config, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                INSERT INTO backtest_jobs (
+                    run_name, symbol, timeframe, date_from, date_to, status, config_json, created_at
+                ) VALUES (:rn, :sy, :tf, :df, :dt, 'QUEUED', :cfg, :ca)
+            ");
+            $stmt->execute([
+                ':rn' => $runName,
+                ':sy' => $symbol,
+                ':tf' => $timeframe,
+                ':df' => $dateFrom,
+                ':dt' => $dateTo,
+                ':cfg' => $cfgJson,
+                ':ca' => $nowIso,
+            ]);
+            $id = (int)$this->pdo->lastInsertId();
+            $this->pruneBacktestJobs();
+            return $this->getBacktestJob($id);
+        }
+
+        $data = $this->loadJson();
+        $data['seq']['backtest_jobs'] = ($data['seq']['backtest_jobs'] ?? 0) + 1;
+        $row = [
+            'id' => $data['seq']['backtest_jobs'],
+            'run_name' => $runName,
+            'symbol' => $symbol,
+            'timeframe' => $timeframe,
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'status' => 'QUEUED',
+            'config_json' => $cfgJson,
+            'result_json' => null,
+            'error_message' => null,
+            'created_at' => $nowIso,
+            'completed_at' => null,
+        ];
+        $data['backtest_jobs'][] = $row;
+        $data['backtest_jobs'] = array_slice($data['backtest_jobs'], -30);
+        $this->saveJson($data);
+        return $this->formatBacktestJobRow($row, true);
+    }
+
+    public function claimPendingBacktestJobs(int $limit = 3): array
+    {
+        $limit = min(max(1, $limit), 5);
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                SELECT * FROM backtest_jobs
+                WHERE status = 'QUEUED'
+                ORDER BY id ASC
+                LIMIT :lim
+            ");
+            $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+            $stmt->execute();
+            $rows = $stmt->fetchAll();
+            if (empty($rows)) {
+                return [];
+            }
+            $upd = $this->pdo->prepare("UPDATE backtest_jobs SET status = 'RUNNING' WHERE id = :id");
+            $claimed = [];
+            foreach ($rows as $r) {
+                $upd->execute([':id' => (int)$r['id']]);
+                $r['status'] = 'RUNNING';
+                $claimed[] = $this->formatBacktestJobRow($r, true);
+            }
+            return $claimed;
+        }
+        $data = $this->loadJson();
+        $claimed = [];
+        foreach ($data['backtest_jobs'] as &$r) {
+            if (($r['status'] ?? '') === 'QUEUED' && count($claimed) < $limit) {
+                $r['status'] = 'RUNNING';
+                $claimed[] = $this->formatBacktestJobRow($r, true);
+            }
+        }
+        if (!empty($claimed)) {
+            $this->saveJson($data);
+        }
+        return $claimed;
+    }
+
+    public function listBacktestJobs(int $limit = 30): array
+    {
+        $limit = min(max(1, $limit), 30);
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("SELECT * FROM backtest_jobs ORDER BY id DESC LIMIT :lim");
+            $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+            $stmt->execute();
+            return array_map(fn($r) => $this->formatBacktestJobRow($r, false), $stmt->fetchAll());
+        }
+        $data = $this->loadJson();
+        $rows = array_slice(array_reverse($data['backtest_jobs'] ?? []), 0, $limit);
+        return array_map(fn($r) => $this->formatBacktestJobRow($r, false), $rows);
+    }
+
+    public function getBacktestJob(int $id): ?array
+    {
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("SELECT * FROM backtest_jobs WHERE id = :id LIMIT 1");
+            $stmt->execute([':id' => $id]);
+            $row = $stmt->fetch();
+            return $row ? $this->formatBacktestJobRow($row, true) : null;
+        }
+        $data = $this->loadJson();
+        foreach ($data['backtest_jobs'] ?? [] as $r) {
+            if ((int)$r['id'] === $id) {
+                return $this->formatBacktestJobRow($r, true);
+            }
+        }
+        return null;
+    }
+
+    public function completeBacktestJob(int $id, string $status, $result, ?string $errorMessage): bool
+    {
+        $nowIso = gmdate('c');
+        $cleanStatus = in_array(strtoupper($status), ['COMPLETED', 'FAILED'], true) ? strtoupper($status) : 'FAILED';
+        $resJson = ($result !== null) ? json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
+
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                UPDATE backtest_jobs
+                SET status = :st, result_json = :res, error_message = :err, completed_at = :comp
+                WHERE id = :id
+            ");
+            $stmt->execute([
+                ':st' => $cleanStatus,
+                ':res' => $resJson,
+                ':err' => $errorMessage,
+                ':comp' => $nowIso,
+                ':id' => $id,
+            ]);
+            $this->pruneBacktestJobs();
+            return $stmt->rowCount() > 0;
+        }
+
+        $data = $this->loadJson();
+        $found = false;
+        foreach ($data['backtest_jobs'] as &$r) {
+            if ((int)$r['id'] === $id) {
+                $r['status'] = $cleanStatus;
+                $r['result_json'] = $resJson;
+                $r['error_message'] = $errorMessage;
+                $r['completed_at'] = $nowIso;
+                $found = true;
+                break;
+            }
+        }
+        $this->saveJson($data);
+        return $found;
+    }
+
+    public function deleteBacktestJob(int $id): bool
+    {
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("DELETE FROM backtest_jobs WHERE id = :id");
+            $stmt->execute([':id' => $id]);
+            return $stmt->rowCount() > 0;
+        }
+        $data = $this->loadJson();
+        $before = count($data['backtest_jobs'] ?? []);
+        $data['backtest_jobs'] = array_values(array_filter($data['backtest_jobs'] ?? [], fn($r) => (int)$r['id'] !== $id));
+        $this->saveJson($data);
+        return count($data['backtest_jobs']) < $before;
+    }
+
+    // ---------- Generic Settings Helpers ----------
+    public function setSetting(string $key, string $value): void
+    {
+        $nowIso = gmdate('c');
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                INSERT INTO settings (key, value, updated_at) VALUES (:k, :v, :u)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+            ");
+            $stmt->execute([':k' => $key, ':v' => $value, ':u' => $nowIso]);
+            return;
+        }
+        $data = $this->loadJson();
+        $data['settings'][$key] = $value;
+        $this->saveJson($data);
+    }
+
+    public function getSetting(string $key, string $default = ''): string
+    {
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("SELECT value FROM settings WHERE key = :k LIMIT 1");
+            $stmt->execute([':k' => $key]);
+            $v = $stmt->fetchColumn();
+            return $v !== false ? (string)$v : $default;
+        }
+        $data = $this->loadJson();
+        return isset($data['settings'][$key]) ? (string)$data['settings'][$key] : $default;
+    }
+
+    // ---------- Live Algo Clients & Remote Command Queue ----------
+    private function formatAlgoClientRow(array $row): array
+    {
+        $cfg = !empty($row['config_json']) ? json_decode((string)$row['config_json'], true) : [];
+        $tel = !empty($row['telemetry_json']) ? json_decode((string)$row['telemetry_json'], true) : null;
+        return [
+            'id' => (int)$row['id'],
+            'name' => (string)$row['name'],
+            'symbol' => (string)$row['symbol'],
+            'timeframe' => (string)$row['timeframe'],
+            'magic_number' => (int)$row['magic_number'],
+            'status' => (string)$row['status'],
+            'allocated_capital' => round((float)$row['allocated_capital'], 2),
+            'config' => is_array($cfg) ? $cfg : [],
+            'telemetry' => is_array($tel) ? $tel : null,
+            'created_at' => (string)$row['created_at'],
+            'updated_at' => (string)$row['updated_at'],
+        ];
+    }
+
+    public function listAlgoClients(): array
+    {
+        if ($this->isSqlite()) {
+            $rows = $this->pdo->query("SELECT * FROM algo_clients ORDER BY id DESC")->fetchAll();
+            return array_map(fn($r) => $this->formatAlgoClientRow($r), $rows);
+        }
+        $data = $this->loadJson();
+        return array_map(fn($r) => $this->formatAlgoClientRow($r), array_reverse($data['algo_clients'] ?? []));
+    }
+
+    public function getAlgoClient(int $id): ?array
+    {
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("SELECT * FROM algo_clients WHERE id = :id LIMIT 1");
+            $stmt->execute([':id' => $id]);
+            $row = $stmt->fetch();
+            return $row ? $this->formatAlgoClientRow($row) : null;
+        }
+        $data = $this->loadJson();
+        foreach ($data['algo_clients'] ?? [] as $r) {
+            if ((int)$r['id'] === $id) {
+                return $this->formatAlgoClientRow($r);
+            }
+        }
+        return null;
+    }
+
+    public function getActiveAlgoClientBySymbol(string $symbol, int $excludeId = 0): ?array
+    {
+        $symUp = strtoupper(trim($symbol));
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                SELECT * FROM algo_clients
+                WHERE UPPER(symbol) = :sym AND status != 'STOPPED' AND id != :ex
+                LIMIT 1
+            ");
+            $stmt->execute([':sym' => $symUp, ':ex' => $excludeId]);
+            $row = $stmt->fetch();
+            return $row ? $this->formatAlgoClientRow($row) : null;
+        }
+        foreach ($this->listAlgoClients() as $c) {
+            if (strtoupper($c['symbol']) === $symUp && $c['status'] !== 'STOPPED' && $c['id'] !== $excludeId) {
+                return $c;
+            }
+        }
+        return null;
+    }
+
+    public function getTotalActiveAllocatedCapital(int $excludeId = 0): float
+    {
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                SELECT COALESCE(SUM(allocated_capital), 0) FROM algo_clients
+                WHERE status != 'STOPPED' AND id != :ex
+            ");
+            $stmt->execute([':ex' => $excludeId]);
+            return round((float)($stmt->fetchColumn() ?: 0), 2);
+        }
+        $sum = 0.0;
+        foreach ($this->listAlgoClients() as $c) {
+            if ($c['status'] !== 'STOPPED' && $c['id'] !== $excludeId) {
+                $sum += (float)$c['allocated_capital'];
+            }
+        }
+        return round($sum, 2);
+    }
+
+    public function createAlgoClient(string $name, string $symbol, string $timeframe, float $allocatedCapital, array $config): array
+    {
+        $nowIso = gmdate('c');
+        $cfgJson = json_encode($config, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        if ($this->isSqlite()) {
+            // Reserve unique temp magic number then set final 810000 + id atomically
+            $tmpMagic = -1 * (int)(microtime(true) * 1000);
+            $stmt = $this->pdo->prepare("
+                INSERT INTO algo_clients (
+                    name, symbol, timeframe, magic_number, status, allocated_capital, config_json, created_at, updated_at
+                ) VALUES (:n, :s, :tf, :mg, 'RUNNING', :cap, :cfg, :ca, :ua)
+            ");
+            $stmt->execute([
+                ':n' => $name,
+                ':s' => $symbol,
+                ':tf' => $timeframe,
+                ':mg' => $tmpMagic,
+                ':cap' => round($allocatedCapital, 2),
+                ':cfg' => $cfgJson,
+                ':ca' => $nowIso,
+                ':ua' => $nowIso,
+            ]);
+            $id = (int)$this->pdo->lastInsertId();
+            $magic = 810000 + $id;
+            $upd = $this->pdo->prepare("UPDATE algo_clients SET magic_number = :mg WHERE id = :id");
+            $upd->execute([':mg' => $magic, ':id' => $id]);
+            return $this->getAlgoClient($id);
+        }
+
+        $data = $this->loadJson();
+        $data['seq']['algo_clients'] = ($data['seq']['algo_clients'] ?? 0) + 1;
+        $id = $data['seq']['algo_clients'];
+        $row = [
+            'id' => $id,
+            'name' => $name,
+            'symbol' => $symbol,
+            'timeframe' => $timeframe,
+            'magic_number' => 810000 + $id,
+            'status' => 'RUNNING',
+            'allocated_capital' => round($allocatedCapital, 2),
+            'config_json' => $cfgJson,
+            'telemetry_json' => null,
+            'created_at' => $nowIso,
+            'updated_at' => $nowIso,
+        ];
+        $data['algo_clients'][] = $row;
+        $this->saveJson($data);
+        return $this->formatAlgoClientRow($row);
+    }
+
+    public function updateAlgoClientConfig(int $id, float $allocatedCapital, array $config): ?array
+    {
+        $nowIso = gmdate('c');
+        $cfgJson = json_encode($config, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                UPDATE algo_clients
+                SET allocated_capital = :cap, config_json = :cfg, updated_at = :ua
+                WHERE id = :id
+            ");
+            $stmt->execute([':cap' => round($allocatedCapital, 2), ':cfg' => $cfgJson, ':ua' => $nowIso, ':id' => $id]);
+            return $this->getAlgoClient($id);
+        }
+        $data = $this->loadJson();
+        foreach ($data['algo_clients'] as &$r) {
+            if ((int)$r['id'] === $id) {
+                $r['allocated_capital'] = round($allocatedCapital, 2);
+                $r['config_json'] = $cfgJson;
+                $r['updated_at'] = $nowIso;
+                $this->saveJson($data);
+                return $this->formatAlgoClientRow($r);
+            }
+        }
+        return null;
+    }
+
+    public function updateAlgoClientStatus(int $id, string $status): void
+    {
+        $nowIso = gmdate('c');
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("UPDATE algo_clients SET status = :st, updated_at = :ua WHERE id = :id");
+            $stmt->execute([':st' => $status, ':ua' => $nowIso, ':id' => $id]);
+            return;
+        }
+        $data = $this->loadJson();
+        foreach ($data['algo_clients'] as &$r) {
+            if ((int)$r['id'] === $id) {
+                $r['status'] = $status;
+                $r['updated_at'] = $nowIso;
+                break;
+            }
+        }
+        $this->saveJson($data);
+    }
+
+    public function syncAlgoClientsTelemetry(array $snapshots): void
+    {
+        if (empty($snapshots)) {
+            return;
+        }
+        $nowIso = gmdate('c');
+        if ($this->isSqlite()) {
+            // Protect status from in-flight telemetry overwrite while PAUSE/STOP/RESUME command is still PENDING
+            $pendingMap = [];
+            $pRows = $this->pdo->query("
+                SELECT DISTINCT client_id FROM algo_commands
+                WHERE status = 'PENDING' AND action IN ('PAUSE', 'STOP', 'RESUME')
+            ")->fetchAll();
+            foreach ($pRows as $pr) {
+                $pendingMap[(int)$pr['client_id']] = true;
+            }
+
+            $stmtFull = $this->pdo->prepare("
+                UPDATE algo_clients
+                SET status = :st, allocated_capital = :cap, telemetry_json = :tel, updated_at = :ua
+                WHERE id = :id
+            ");
+            $stmtKeepStatus = $this->pdo->prepare("
+                UPDATE algo_clients
+                SET allocated_capital = :cap, telemetry_json = :tel, updated_at = :ua
+                WHERE id = :id
+            ");
+            foreach ($snapshots as $snap) {
+                if (!is_array($snap) || empty($snap['client_id'])) {
+                    continue;
+                }
+                $cid = (int)$snap['client_id'];
+                $st = strtoupper((string)($snap['status'] ?? 'RUNNING'));
+                $cap = isset($snap['allocated_capital']) ? round((float)$snap['allocated_capital'], 2) : 0.0;
+                $telJson = json_encode($snap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                if (!empty($pendingMap[$cid])) {
+                    $stmtKeepStatus->execute([':cap' => $cap, ':tel' => $telJson, ':ua' => $nowIso, ':id' => $cid]);
+                } else {
+                    $stmtFull->execute([':st' => $st, ':cap' => $cap, ':tel' => $telJson, ':ua' => $nowIso, ':id' => $cid]);
+                }
+            }
+            return;
+        }
+        $data = $this->loadJson();
+        $byId = [];
+        foreach ($snapshots as $s) {
+            if (is_array($s) && !empty($s['client_id'])) {
+                $byId[(int)$s['client_id']] = $s;
+            }
+        }
+        foreach ($data['algo_clients'] as &$r) {
+            $cid = (int)$r['id'];
+            if (isset($byId[$cid])) {
+                $r['status'] = strtoupper((string)($byId[$cid]['status'] ?? $r['status']));
+                $r['allocated_capital'] = isset($byId[$cid]['allocated_capital']) ? (float)$byId[$cid]['allocated_capital'] : $r['allocated_capital'];
+                $r['telemetry_json'] = json_encode($byId[$cid]);
+                $r['updated_at'] = $nowIso;
+            }
+        }
+        $this->saveJson($data);
+    }
+
+    public function deleteAlgoClient(int $id): bool
+    {
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("DELETE FROM algo_clients WHERE id = :id");
+            $stmt->execute([':id' => $id]);
+            return $stmt->rowCount() > 0;
+        }
+        $data = $this->loadJson();
+        $before = count($data['algo_clients'] ?? []);
+        $data['algo_clients'] = array_values(array_filter($data['algo_clients'] ?? [], fn($r) => (int)$r['id'] !== $id));
+        $this->saveJson($data);
+        return count($data['algo_clients']) < $before;
+    }
+
+    public function enqueueAlgoCommand(int $clientId, string $action, array $payload = []): array
+    {
+        $nowIso = gmdate('c');
+        $act = strtoupper(trim($action));
+        $pJson = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                INSERT INTO algo_commands (client_id, action, payload_json, status, created_at)
+                VALUES (:cid, :act, :p, 'PENDING', :ca)
+            ");
+            $stmt->execute([':cid' => $clientId, ':act' => $act, ':p' => $pJson, ':ca' => $nowIso]);
+            $id = (int)$this->pdo->lastInsertId();
+            return ['id' => $id, 'client_id' => $clientId, 'action' => $act, 'payload' => $payload, 'status' => 'PENDING', 'created_at' => $nowIso];
+        }
+        $data = $this->loadJson();
+        $data['seq']['algo_commands'] = ($data['seq']['algo_commands'] ?? 0) + 1;
+        $cmd = [
+            'id' => $data['seq']['algo_commands'],
+            'client_id' => $clientId,
+            'action' => $act,
+            'payload_json' => $pJson,
+            'status' => 'PENDING',
+            'message' => null,
+            'created_at' => $nowIso,
+            'completed_at' => null,
+        ];
+        $data['algo_commands'][] = $cmd;
+        $this->saveJson($data);
+        return ['id' => $cmd['id'], 'client_id' => $clientId, 'action' => $act, 'payload' => $payload, 'status' => 'PENDING', 'created_at' => $nowIso];
+    }
+
+    public function getPendingAlgoCommands(int $limit = 10): array
+    {
+        $limit = min(max(1, $limit), 20);
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("SELECT * FROM algo_commands WHERE status = 'PENDING' ORDER BY id ASC LIMIT :lim");
+            $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+            $stmt->execute();
+            $rows = $stmt->fetchAll();
+        } else {
+            $data = $this->loadJson();
+            $rows = array_slice(array_values(array_filter($data['algo_commands'] ?? [], fn($c) => ($c['status'] ?? '') === 'PENDING')), 0, $limit);
+        }
+        return array_map(fn($r) => [
+            'id' => (int)$r['id'],
+            'client_id' => (int)$r['client_id'],
+            'action' => (string)$r['action'],
+            'payload' => !empty($r['payload_json']) ? json_decode((string)$r['payload_json'], true) : [],
+            'status' => (string)$r['status'],
+            'created_at' => (string)$r['created_at'],
+        ], $rows);
+    }
+
+    public function ackAlgoCommand(int $cmdId, string $status, string $message): bool
+    {
+        $nowIso = gmdate('c');
+        $st = in_array(strtoupper($status), ['DONE', 'FAILED'], true) ? strtoupper($status) : 'DONE';
+        if ($this->isSqlite()) {
+            $stmt = $this->pdo->prepare("
+                UPDATE algo_commands SET status = :st, message = :msg, completed_at = :ca WHERE id = :id
+            ");
+            $stmt->execute([':st' => $st, ':msg' => $message, ':ca' => $nowIso, ':id' => $cmdId]);
+            // Keep latest 50 finished algo commands (zero bloat)
+            $this->pdo->exec("
+                DELETE FROM algo_commands
+                WHERE status != 'PENDING' AND id NOT IN (SELECT id FROM algo_commands ORDER BY id DESC LIMIT 50)
+            ");
+            return $stmt->rowCount() > 0;
+        }
+        $data = $this->loadJson();
+        $found = false;
+        foreach ($data['algo_commands'] as &$c) {
+            if ((int)$c['id'] === $cmdId) {
+                $c['status'] = $st;
+                $c['message'] = $message;
+                $c['completed_at'] = $nowIso;
+                $found = true;
+                break;
+            }
+        }
+        $this->saveJson($data);
+        return $found;
+    }
+}

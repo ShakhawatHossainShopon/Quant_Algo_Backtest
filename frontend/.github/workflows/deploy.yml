@@ -1,0 +1,30 @@
+name: Deploy PHP Trading & VPS App
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  web-deploy:
+    name: Direct FTPS Deploy (PHP + SQLite)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Sync Public PHP Files to Hosting Subdomain
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          local-dir: ./public/
+          server-dir: ./
+          protocol: ftps
+          security: loose
+          timeout: 60000
+          exclude: |
+            **/.git*
+            **/.git*/**
+            storage/**

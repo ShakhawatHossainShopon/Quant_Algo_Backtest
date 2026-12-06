@@ -1,0 +1,11 @@
+# Runtime SQLite database, secrets, and logs
+public/storage/*.sqlite
+public/storage/*.sqlite-*
+public/storage/*.db
+public/storage/*.json
+public/storage/*.key
+public/storage/*.php
+public/storage/*.log
+.env
+.DS_Store
+Thumbs.db
