@@ -98,7 +98,7 @@ $navCls = static fn(string $tab): string => $activeTab === $tab ? ' active' : ''
 
   <div id="toast" class="toast hidden" role="status"></div>
   <script src="https://cdn.jsdelivr.net/npm/toastify-js@1.12.0/src/toastify.min.js"></script>
-  <script src="./assets/app.js?v=41"></script>
-  <script src="./assets/backtest.js?v=41"></script>
+  <script src="./assets/app.js?v=42"></script>
+  <script src="./assets/backtest.js?v=42"></script>
 </body>
 </html>

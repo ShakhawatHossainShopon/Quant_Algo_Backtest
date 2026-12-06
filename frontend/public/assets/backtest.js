@@ -753,14 +753,18 @@
     }
   }
 
+  let historyPage = 1;
+  const HISTORY_PAGE_SIZE = 10;
+
   function renderHistoryTable() {
     const esc = shared().esc;
     const fmtMoney = shared().fmtMoney;
     const container = document.getElementById('bt-history-container');
     const countPill = document.getElementById('bt-history-count');
-    countPill.textContent = `${bt.jobs.length} Run${bt.jobs.length === 1 ? '' : 's'}`;
+    const total = bt.jobs.length;
+    countPill.textContent = `${total} Run${total === 1 ? '' : 's'}`;
 
-    if (!bt.jobs.length) {
+    if (!total) {
       container.innerHTML = `
         <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
           No saved backtests yet. Click <strong class="text-slate-800">+ New Backtest</strong> above to configure your 4-step run on real MT5 historical data.
@@ -768,91 +772,79 @@
       return;
     }
 
+    const totalPages = Math.max(1, Math.ceil(total / HISTORY_PAGE_SIZE));
+    if (historyPage > totalPages) historyPage = totalPages;
+    if (historyPage < 1) historyPage = 1;
+    const startIdx = (historyPage - 1) * HISTORY_PAGE_SIZE;
+    const pageJobs = bt.jobs.slice(startIdx, startIdx + HISTORY_PAGE_SIZE);
+
+    const rowsHtml = pageJobs.map((j) => {
+      const sm = statusPillMeta(j.status);
+      const s = j.summary || null;
+      const netNum = s ? Number(s.net_pnl || 0) : 0;
+      const retNum = s ? Number(s.return_pct || 0) : 0;
+      const netSign = netNum >= 0 ? '+' : '-';
+      const retSign = retNum >= 0 ? '+' : '';
+      const pnlCls = !s ? 'text-slate-400' : netNum > 0 ? 'text-emerald-600' : netNum < 0 ? 'text-rose-600' : 'text-slate-700';
+      const canExcel = j.status === 'COMPLETED';
+      return `
+        <tr class="hover:bg-slate-50/80 transition-colors">
+          <td class="py-2.5 px-3 font-mono font-bold text-slate-500">#${esc(j.id)}</td>
+          <td class="py-2.5 px-3 min-w-[160px]">
+            <div class="font-bold text-slate-900 truncate max-w-[200px]" title="${esc(j.run_name)}">${esc(j.run_name)}</div>
+            <div class="text-[10px] font-mono text-slate-400">${esc(j.strategy_id || '')}</div>
+          </td>
+          <td class="py-2.5 px-3 font-mono font-bold text-indigo-700 whitespace-nowrap">${esc(j.symbol)} &middot; ${esc(j.timeframe)}</td>
+          <td class="py-2.5 px-3 font-mono text-slate-500 whitespace-nowrap">${esc(j.date_from)} &rarr; ${esc(j.date_to)}</td>
+          <td class="py-2.5 px-3 font-mono">${s ? esc(s.total_trades) : '—'}</td>
+          <td class="py-2.5 px-3 font-mono">${s ? `${esc(s.win_rate_pct)}%` : '—'}</td>
+          <td class="py-2.5 px-3 font-mono font-bold">${s && s.profit_factor !== undefined ? esc(s.profit_factor) : '—'}</td>
+          <td class="py-2.5 px-3 font-mono font-bold whitespace-nowrap ${pnlCls}">${s ? `${netSign}${esc(fmtMoney(Math.abs(netNum)))}` : '—'}</td>
+          <td class="py-2.5 px-3 font-mono font-bold whitespace-nowrap ${pnlCls}">${s ? `${retSign}${esc(retNum)}%` : esc(sm.text)}</td>
+          <td class="py-2.5 px-3 text-[11px] font-semibold text-slate-600 whitespace-nowrap">${s ? esc(s.current_tier) : '—'}</td>
+          <td class="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
+            <button type="button" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-[11px] font-semibold text-white" data-open-job="${j.id}">Details &rarr;</button>
+            ${canExcel ? `<button type="button" class="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700" data-excel-job="${j.id}">Excel</button>` : ''}
+            <button type="button" class="px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 hover:bg-rose-100 text-[11px] font-semibold text-rose-700" data-delete-job="${j.id}">Del</button>
+          </td>
+        </tr>`;
+    }).join('');
+
+    const pageBtns = [];
+    for (let p = 1; p <= totalPages; p += 1) {
+      pageBtns.push(`<button type="button" data-bt-page="${p}" class="px-2.5 py-1 rounded-lg border text-xs font-mono font-bold ${p === historyPage ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}">${p}</button>`);
+    }
+
     container.innerHTML = `
-      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-        ${bt.jobs
-          .map((j) => {
-            const sm = statusPillMeta(j.status);
-            const s = j.summary || null;
-            const netNum = s ? Number(s.net_pnl || 0) : 0;
-            const retNum = s ? Number(s.return_pct || 0) : 0;
-            const netSign = netNum >= 0 ? '+' : '-';
-            const retSign = retNum >= 0 ? '+' : '';
-            const pnlCls = !s ? 'text-slate-400' : netNum > 0 ? 'text-emerald-600' : netNum < 0 ? 'text-rose-600' : 'text-slate-700';
-            const retBg = !s
-              ? 'bg-slate-100 border-slate-200/80 text-slate-500'
-              : netNum > 0
-              ? 'bg-emerald-50 border-emerald-200/80 text-emerald-700'
-              : netNum < 0
-              ? 'bg-rose-50 border-rose-200/80 text-rose-700'
-              : 'bg-slate-100 border-slate-200/80 text-slate-600';
-            const canExcel = j.status === 'COMPLETED';
-
-            return `
-              <article class="bg-white rounded-xl border border-slate-200/90 hover:border-indigo-300 shadow-sm hover:shadow-md transition-all p-3.5 flex flex-col justify-between gap-3">
-                <!-- Card Top Header -->
-                <div class="flex items-start justify-between gap-2">
-                  <div class="min-w-0">
-                    <div class="flex items-center gap-1.5 min-w-0">
-                      <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-mono font-bold shrink-0">#${esc(j.id)}</span>
-                      <h4 class="text-[13px] font-extrabold text-slate-900 truncate" title="${esc(j.run_name)}">${esc(j.run_name)}</h4>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-1 mt-1.5">
-                      <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200/80 text-[10px] font-mono font-bold text-indigo-700">${esc(j.symbol)} · ${esc(j.timeframe)}</span>
-                      <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200/80 text-[10px] font-mono font-medium text-slate-600">${esc(j.date_from)} &rarr; ${esc(j.date_to)}</span>
-                    </div>
-                  </div>
-                  <span class="pill ${sm.cls} shrink-0 text-[10px]">${esc(sm.text)}</span>
-                </div>
-
-                <!-- Compact Key Metrics -->
-                <div class="grid grid-cols-2 gap-2">
-                  <div class="rounded-lg bg-slate-50/90 border border-slate-200/70 p-2.5">
-                    <div class="text-[9px] font-bold uppercase tracking-wider text-slate-400">Net PnL</div>
-                    <div class="text-sm font-extrabold font-mono mt-0.5 tabular-nums ${pnlCls}">
-                      ${s ? `${netSign}${esc(fmtMoney(Math.abs(netNum)))}` : '—'}
-                    </div>
-                    <div class="mt-1">
-                      <span class="inline-flex items-center px-1.5 py-0.2 rounded border text-[10px] font-mono font-bold ${retBg}">
-                        ${s ? `${retSign}${esc(retNum)}%` : esc(sm.text)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div class="rounded-lg bg-slate-50/90 border border-slate-200/70 p-2.5">
-                    <div class="text-[9px] font-bold uppercase tracking-wider text-slate-400">Win Rate</div>
-                    <div class="text-sm font-extrabold font-mono text-slate-900 mt-0.5 tabular-nums">
-                      ${s ? `${esc(s.win_rate_pct)}%` : '—'}
-                    </div>
-                    <div class="text-[10px] font-mono text-slate-500 mt-1">
-                      ${s ? `${esc(s.total_trades)} Trades` : 'Pending'}
-                    </div>
-                  </div>
-
-                  <div class="rounded-lg bg-slate-50/90 border border-slate-200/70 px-2.5 py-2 col-span-2">
-                    <div class="flex items-center justify-between gap-2">
-                      <div class="min-w-0">
-                        <div class="text-[9px] font-bold uppercase tracking-wider text-slate-400">Ending Stage</div>
-                        <div class="text-[11px] font-extrabold text-slate-900 truncate">${s ? esc(s.current_tier) : '—'}</div>
-                      </div>
-                      ${s && s.profit_factor !== undefined ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono font-semibold text-slate-700 shrink-0">PF ${esc(s.profit_factor)}</span>` : ''}
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Compact Card Footer -->
-                <div class="flex items-center justify-between gap-1.5 pt-2.5 border-t border-slate-100">
-                  <button type="button" class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 hover:bg-rose-100 text-[11px] font-semibold text-rose-700 transition-colors" data-delete-job="${j.id}">Delete</button>
-                  <div class="flex items-center gap-1.5">
-                    ${canExcel ? `<button type="button" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 transition-colors" data-excel-job="${j.id}">Excel</button>` : ''}
-                    <button type="button" class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-[11px] font-semibold text-white shadow-sm transition-colors" data-open-job="${j.id}">
-                      Details &rarr;
-                    </button>
-                  </div>
-                </div>
-              </article>`;
-          })
-          .join('')}
+      <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <th class="py-2.5 px-3">ID</th>
+                <th class="py-2.5 px-3">Run / Strategy</th>
+                <th class="py-2.5 px-3">Symbol &middot; TF</th>
+                <th class="py-2.5 px-3">Date Range</th>
+                <th class="py-2.5 px-3">Trades</th>
+                <th class="py-2.5 px-3">WR %</th>
+                <th class="py-2.5 px-3">PF</th>
+                <th class="py-2.5 px-3">Net PnL</th>
+                <th class="py-2.5 px-3">Return %</th>
+                <th class="py-2.5 px-3">Stage</th>
+                <th class="py-2.5 px-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">${rowsHtml}</tbody>
+          </table>
+        </div>
+        <div class="px-4 py-3 border-t border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+          <div class="font-mono text-slate-500">Showing ${startIdx + 1}–${Math.min(startIdx + HISTORY_PAGE_SIZE, total)} of ${total} runs</div>
+          <div class="flex items-center gap-1">
+            <button type="button" data-bt-page="${Math.max(1, historyPage - 1)}" ${historyPage <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 font-semibold text-slate-700">&larr; Prev</button>
+            ${pageBtns.join('')}
+            <button type="button" data-bt-page="${Math.min(totalPages, historyPage + 1)}" ${historyPage >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 font-semibold text-slate-700">Next &rarr;</button>
+          </div>
+        </div>
       </div>`;
   }
 
@@ -1423,8 +1415,14 @@
       }
     });
 
-    // History table actions: View Details / Excel / Delete
+    // History table actions: Pagination / View Details / Excel / Delete
     document.getElementById('bt-history-container').addEventListener('click', (e) => {
+      const pageBtn = e.target.closest('[data-bt-page]');
+      if (pageBtn && !pageBtn.disabled) {
+        historyPage = Number(pageBtn.dataset.btPage);
+        renderHistoryTable();
+        return;
+      }
       const openBtn = e.target.closest('[data-open-job]');
       if (openBtn) {
         openJob(Number(openBtn.dataset.openJob));
