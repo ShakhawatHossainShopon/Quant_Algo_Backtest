@@ -1,0 +1,1327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Algo_Trading — Strategy Development Manual & AI Handoff Kit</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-soft: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --subtle: #64748b;
+      --primary: #2563eb;
+      --primary-soft: #eff6ff;
+      --primary-border: #bfdbfe;
+      --emerald: #059669;
+      --emerald-soft: #ecfdf5;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --rose: #e11d48;
+      --rose-soft: #fff1f2;
+      --violet: #7c3aed;
+      --violet-soft: #f5f3ff;
+      --code-bg: #0f172a;
+      --code-fg: #e2e8f0;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", "Noto Sans Bengali", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      font-size: 14.5px;
+    }
+
+    /* Layout */
+    .layout {
+      display: grid;
+      grid-template-columns: 272px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 20px 16px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #1d4ed8, #2563eb);
+      color: #fff;
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 14.5px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 11.5px;
+      color: var(--subtle);
+    }
+
+    .quick-open {
+      display: grid;
+      gap: 8px;
+    }
+    .btn-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      text-decoration: none;
+      padding: 9px 12px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 700;
+      border: 1px solid var(--primary-border);
+      background: var(--primary-soft);
+      color: #1d4ed8;
+      transition: all 0.15s ease;
+    }
+    .btn-link:hover {
+      background: #dbeafe;
+    }
+
+    .nav-group-title {
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--subtle);
+      margin: 6px 8px 4px;
+    }
+    .nav {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .nav a {
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 10px;
+      border-radius: 8px;
+      transition: background 0.14s, color 0.14s;
+    }
+    .nav a:hover, .nav a.active {
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+
+    .sidebar-foot {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--subtle);
+    }
+
+    /* Main content */
+    .main {
+      padding: 28px 34px 72px;
+      max-width: 1140px;
+      width: 100%;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 65%, #1e3a8a 100%);
+      color: #f8fafc;
+      border-radius: 16px;
+      padding: 26px 28px;
+      margin-bottom: 24px;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.12);
+    }
+    .hero-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .pill-hero { background: rgba(255,255,255,0.13); color: #e2e8f0; border: 1px solid rgba(255,255,255,0.18); }
+    .pill-blue { background: var(--primary-soft); color: #1d4ed8; border: 1px solid var(--primary-border); }
+    .pill-green { background: var(--emerald-soft); color: #047857; border: 1px solid #a7f3d0; }
+    .pill-amber { background: var(--amber-soft); color: #b45309; border: 1px solid #fde68a; }
+    .pill-rose { background: var(--rose-soft); color: #be123c; border: 1px solid #fecdd3; }
+    .pill-violet { background: var(--violet-soft); color: #6d28d9; border: 1px solid #ddd6fe; }
+
+    .hero h2 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      margin: 0;
+      color: #cbd5e1;
+      max-width: 820px;
+      font-size: 14px;
+    }
+
+    /* Section cards */
+    section.card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow);
+    }
+    section.card h3 {
+      margin: 0 0 6px;
+      font-size: 17.5px;
+      font-weight: 800;
+      letter-spacing: -0.015em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .section-sub {
+      margin: 0 0 16px;
+      font-size: 13px;
+      color: var(--subtle);
+    }
+
+    h4 {
+      margin: 18px 0 8px;
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--text);
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .mini-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 15px;
+    }
+    .mini-card strong {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+    .mini-card p {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-top: 10px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.8px;
+    }
+    th {
+      text-align: left;
+      background: var(--surface-soft);
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: none; }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Fira Code", monospace;
+      font-size: 12px;
+      background: var(--surface-soft);
+      color: #0f172a;
+      padding: 2px 5px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+    }
+
+    /* Code & Prompt Blocks */
+    .code-box {
+      border: 1px solid #1e293b;
+      border-radius: 11px;
+      overflow: hidden;
+      margin: 12px 0 16px;
+      background: var(--code-bg);
+    }
+    .code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 14px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      color: #cbd5e1;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .code-head .meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .copy-btn {
+      appearance: none;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      flex-shrink: 0;
+    }
+    .copy-btn:hover {
+      background: #2563eb;
+      border-color: #3b82f6;
+    }
+    .copy-btn.copied {
+      background: #059669;
+      border-color: #10b981;
+    }
+    pre {
+      margin: 0;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Fira Code", monospace;
+      font-size: 12.2px;
+      line-height: 1.55;
+      color: var(--code-fg);
+      white-space: pre;
+    }
+    .prompt-pre {
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .callout {
+      border-radius: 10px;
+      padding: 12px 15px;
+      margin: 12px 0;
+      font-size: 13px;
+      border: 1px solid;
+    }
+    .callout-info { background: var(--primary-soft); border-color: var(--primary-border); color: #1e3a8a; }
+    .callout-warn { background: var(--amber-soft); border-color: #fde68a; color: #78350f; }
+    .callout-good { background: var(--emerald-soft); border-color: #a7f3d0; color: #065f46; }
+
+    .flow-steps {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin: 12px 0;
+    }
+    .step-box {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .step-num {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #fff;
+      margin-bottom: 6px;
+    }
+    .step-box strong { display: block; font-size: 13px; margin-bottom: 4px; }
+    .step-box p { margin: 0; font-size: 12px; color: var(--muted); }
+
+    .prompt-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .tab-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .prompt-panel { display: none; }
+    .prompt-panel.active { display: block; }
+
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+      .main { padding: 20px 16px 48px; }
+      .grid-2, .grid-3, .flow-steps { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-badge">QL</div>
+        <div>
+          <h1>Algo_Trading Manual</h1>
+          <p>Quant Lab + AI Handoff Kit</p>
+        </div>
+      </div>
+
+      <div class="quick-open">
+        <a class="btn-link" href="./frontend/public/" target="_blank">
+          <span>Open XAMPP Quant Lab UI</span>
+          <span>&rarr;</span>
+        </a>
+      </div>
+
+      <div>
+        <div class="nav-group-title">System &amp; Inventory</div>
+        <nav class="nav">
+          <a href="#overview">1. Overview &amp; Quick Start</a>
+          <a href="#architecture">2. Folder Map &amp; 5-Pillar Engine</a>
+          <a href="#inventory">3. Existing Strategies &amp; Pillars</a>
+          <a href="#market-structure">4. Market Structure &amp; Liquidity</a>
+        </nav>
+      </div>
+
+      <div>
+        <div class="nav-group-title">How to Build Strategies</div>
+        <nav class="nav">
+          <a href="#contract">5. Universal Strategy Contract</a>
+          <a href="#visuals">6. Visual Replay Primitives</a>
+          <a href="#notebook-workflow">7. Notebook-First Workflow</a>
+          <a href="#starter-template">8. Copyable Strategy Template</a>
+        </nav>
+      </div>
+
+      <div>
+        <div class="nav-group-title">AI Handoff Prompts</div>
+        <nav class="nav">
+          <a href="#ai-prompts">9. GPT / Gemini Master Prompts</a>
+          <a href="#promotion">10. Promote to VPS &amp; Client</a>
+        </nav>
+      </div>
+
+      <div class="sidebar-foot">
+        Repo: <code>Quant_Algo_Backtest</code><br />
+        Local Path: <code>C:\xampp\htdocs\Algo_Trading</code><br />
+        100% Read-Only Backtest Lab (No Live MT5 Orders)
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main">
+      <!-- Hero -->
+      <header class="hero">
+        <div class="hero-top">
+          <span class="pill pill-hero">XAMPP Local Quant Lab</span>
+          <span class="pill pill-hero">Zero-Lookahead 5-Pillar Engine</span>
+          <span class="pill pill-hero">MT5 Real Historical Data</span>
+          <span class="pill pill-hero">GPT / Gemini / Claude Ready</span>
+        </div>
+        <h2>Algo Strategy Development Manual &amp; AI Handoff Kit</h2>
+        <p>
+          এই ম্যানুয়ালটি তোমার <code>C:\xampp\htdocs\Algo_Trading</code> প্রজেক্টের সম্পূর্ণ আর্কিটেকচার, সব রেডিমেড মার্কেট স্ট্রাকচার/লিকুইডিটি/রিস্ক মডিউল, Jupyter Notebook-ভিত্তিক স্ট্র্যাটেজি ডেভেলপমেন্ট ফ্লো এবং <strong>ChatGPT / Gemini / Claude</strong>-এর জন্য ১-ক্লিক কপি প্রম্পট একসাথে দেয় — যাতে যেকোনো AI-এর লিমিট শেষ হলেও তুমি বিরতি ছাড়াই নতুন যেকোনো অ্যালগো স্ট্র্যাটেজি তৈরি, ব্যাকটেস্ট, ভিজ্যুয়াল রিপ্লে এবং VPS-এ প্রোমোট করতে পারো।
+        </p>
+      </header>
+
+      <!-- 1. Overview -->
+      <section id="overview" class="card">
+        <h3>1. Overview &amp; Quick Start</h3>
+        <p class="section-sub">How this standalone XAMPP Quant Lab runs locally and connects to MetaTrader 5 (Strictly Read-Only).</p>
+
+        <div class="grid-3">
+          <div class="mini-card">
+            <strong>Step A — Start Python Backend</strong>
+            <p>Runs FastAPI 5-Pillar Backtest &amp; Visual Tester on <code>127.0.0.1:8001</code> using live local MT5 historical candles.</p>
+          </div>
+          <div class="mini-card">
+            <strong>Step B — Open Visual Lab UI</strong>
+            <p>Start Apache in XAMPP Control Panel and open <code>http://localhost/Algo_Trading/frontend/public/</code> (Backtest + Visual Strategy Tester).</p>
+          </div>
+          <div class="mini-card">
+            <strong>Step C — Launch JupyterLab</strong>
+            <p>Double-click <code>backend\open_quant_lab.bat</code> to research &amp; prototype notebooks inside <code>backend\quant\strategy_development\</code>.</p>
+          </div>
+        </div>
+
+        <div class="code-box">
+          <div class="code-head">
+            <span>Quick Start (1-Click Launcher OR Manual Commands)</span>
+            <button class="copy-btn" data-copy="cmd-quickstart">Copy</button>
+          </div>
+          <pre id="cmd-quickstart"># EASIEST: Double-click the 1-Click Launcher (starts Apache + Backend 8001 + Browser):
+C:\xampp\htdocs\Algo_Trading\start_algo_lab.bat
+
+# Open JupyterLab Research Workbench (Development Notebooks Only):
+C:\xampp\htdocs\Algo_Trading\backend\open_quant_lab.bat
+
+# Manual fallback (if starting Backend individually):
+cd C:\xampp\htdocs\Algo_Trading\backend
+python main.py
+# Frontend UI : http://localhost/Algo_Trading/frontend/public/
+# Manual URL  : http://localhost/Algo_Trading/</pre>
+        </div>
+
+        <div class="callout callout-good">
+          <strong>Safety Guarantee:</strong> <code>Algo_Trading</code> is strictly <strong>read-only</strong> against MetaTrader 5 (<code>mt5.copy_rates_range</code>, <code>mt5.symbol_info</code>). It NEVER places live trades and NEVER touches <code>VPS-Quantitative-research</code> or <code>Quant_Algo_Client</code> until you explicitly promote a verified strategy.
+        </div>
+      </section>
+
+      <!-- 2. Architecture -->
+      <section id="architecture" class="card">
+        <h3>2. Folder Map &amp; 5-Pillar Execution Pipeline</h3>
+        <p class="section-sub">Every strategy you drop into <code>backend/quant/strategies/*.py</code> automatically plugs into all 5 production pillars with zero boilerplate wiring.</p>
+
+        <div class="flow-steps">
+          <div class="step-box">
+            <span class="step-num">Pillar 1</span>
+            <strong>Strategy Signal</strong>
+            <p><code>quant/strategies/*.py</code><br />Evaluates closed bar <code>i</code> (single-TF or MTF) with zero lookahead.</p>
+          </div>
+          <div class="step-box">
+            <span class="step-num">Pillar 2</span>
+            <strong>Universal D1 Bias</strong>
+            <p><code>quant/daily_bias/</code><br /><code>PDH/PDL</code>, <code>D1 BSL/SSL/FVG</code> &amp; intraday reclaim filter.</p>
+          </div>
+          <div class="step-box">
+            <span class="step-num">Pillar 3 &amp; 4</span>
+            <strong>Daily DD + Risk Model</strong>
+            <p><code>daily_trade_safeguard</code> (03:00 BDT reset) + <code>four_step_dynamic_risk_model</code>.</p>
+          </div>
+          <div class="step-box">
+            <span class="step-num">Pillar 5</span>
+            <strong>Universal Position Sizer</strong>
+            <p><code>universal_position_sizer</code><br />Exact MT5 lot within <code>[target - tol, target]</code>.</p>
+          </div>
+        </div>
+
+        <div class="code-box">
+          <div class="code-head">
+            <span>Exact Repository Map (C:\xampp\htdocs\Algo_Trading)</span>
+            <button class="copy-btn" data-copy="repo-tree">Copy</button>
+          </div>
+          <pre id="repo-tree">C:\xampp\htdocs\Algo_Trading\
+├── index.html                                  # THIS Manual &amp; AI Handoff Kit (http://localhost/Algo_Trading/)
+├── README.md
+├── backend\
+│   ├── main.py                                 # FastAPI server (127.0.0.1:8001)
+│   ├── open_quant_lab.bat                      # Launches JupyterLab scoped to quant/*_development/
+│   ├── quant\
+│   │   ├── lab_env.py                          # Universal Jupyter MT5 helper (connect_mt5, get_ohlcv, get_symbol_spec)
+│   │   ├── engine\
+│   │   │   ├── backtest_engine.py              # 5-pillar historical simulator (bar i signal -> bar i+1 open fill, SL-first)
+│   │   │   ├── visual_backtest_engine.py       # Bar-by-bar visual replay + overlays + TAKEN/MISSED snapshots
+│   │   │   └── mtf_utils.py                    # Zero-lookahead MTF alignment (M1, M5, M15, M30, H1, H4, D1)
+│   │   ├── strategies\
+│   │   │   ├── __init__.py                     # Auto-discovers any *.py exporting MODEL_ID + MODEL_CLASS
+│   │   │   ├── market_structure.py             # Reusable CleanMarketStructure + MultiTimeframeIctAnalysisStrategy
+│   │   │   ├── market_structure_liquidity_marking.py  # Reusable H1/M5 Valid Swing + FVG LQ tracker
+│   │   │   ├── ema_trend_pullback_atr.py       # Single-TF EMA 20/50 Pullback + ATR SL
+│   │   │   ├── ema_pullback_ms_mss.py          # M5 EMA + H1/M5 MS + M1/M5 MSS + D1 Bias
+│   │   │   ├── ema_pullback_ms_mss_less_dd.py  # Strict BOS + M1 MSS + Swing SL (1:2 R:R)
+│   │   │   ├── ict_core_idm_strategy.py        # Deduplicated LQ Sweep + MSS 1M (1:2 R:R)
+│   │   │   ├── strategy_v1.py                  # Frozen verified ICT Core IDM baseline (+101.77%, PF 1.91)
+│   │   │   ├── _ict_mtf_ob_base.py             # H1 OB/Liq -> M5 Core -> M1 MSS1/Retrace/MSS2 base
+│   │   │   └── ict_mtf_ob_fixed_rr.py          # Fixed 1:3 R:R variant of _ict_mtf_ob_base
+│   │   ├── strategy_development\               # ALL new strategy research notebooks live here!
+│   │   │   ├── ema_trend_pullback_atr\01_ema_trend_pullback_atr.ipynb
+│   │   │   └── ai_killzone_archetypes\01_ai_killzone_backtest.ipynb
+│   │   ├── daily_bias\ict_d1_daily_bias.py
+│   │   ├── risk_management_model\four_step_dynamic_risk_model.py
+│   │   ├── daily_drawdown\daily_trade_safeguard.py
+│   │   └── position_sizing\universal_position_sizer.py
+│   ├── routes\, controllers\, services\, models\
+└── frontend\public\
+    ├── index.php                               # Main XAMPP Quant Lab Web App
+    ├── pages\backtest.php                      # Standard 4-Pillar Backtest runner
+    ├── pages\visual-test.php                   # MT5-style Visual Replay &amp; Snapshot Inspector
+    └── assets\visual-test.js                   # Renders candles, MTF panes, HUD checks &amp; visual primitives</pre>
+        </div>
+      </section>
+
+      <!-- 3. Inventory -->
+      <section id="inventory" class="card">
+        <h3>3. Complete Inventory: What Already Exists</h3>
+        <p class="section-sub">Reference table of every registered strategy and supporting pillar you can reuse or benchmark against.</p>
+
+        <h4>A. Registered Production Strategies (<code>backend/quant/strategies/</code>)</h4>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>MODEL_ID</th>
+                <th>Timeframes</th>
+                <th>Core Logic &amp; Reusable Inheritance</th>
+                <th>Key Defaults</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>market_structure</code></td>
+                <td><span class="pill pill-blue">D1, H1, M5, M1</span></td>
+                <td>Analysis skeleton: <code>CleanMarketStructure</code> (HH, LL, BOS, CHoCH + multi-candle Sweep filter) + <code>IctD1DailyBiasModel</code>.</td>
+                <td><code>sweep_confirm_bars=2</code>, <code>rr_ratio=3.0</code></td>
+              </tr>
+              <tr>
+                <td><code>market_structure_liquidity_marking</code></td>
+                <td><span class="pill pill-blue">D1, H1, M5, M1</span></td>
+                <td>Extends <code>market_structure</code> with trend-aligned H1 &amp; M5 Valid Swing + Displacement FVG Liquidity (<code>LQ</code> / <code>LQ Swept</code>) across last 2 legs.</td>
+                <td><code>fvg_min_atr_mult=0.2</code>, <code>swing_min_atr_mult=0.75</code></td>
+              </tr>
+              <tr>
+                <td><code>ict_core_idm_strategy</code></td>
+                <td><span class="pill pill-violet">D1, H1, M5, M1</span></td>
+                <td>Extends Liquidity Marking with deduped LQ pools (<code>MERGE_LQ_MULT=0.30</code>) &rarr; LQ Sweep + <code>MSS 1M</code> entry + spread-buffered sweep SL.</td>
+                <td><code>rr_ratio=2.0</code>, <code>require_h1_align</code></td>
+              </tr>
+              <tr>
+                <td><code>strategy_v1</code></td>
+                <td><span class="pill pill-green">D1, H1, M5, M1</span></td>
+                <td>Frozen verified benchmark of <code>ict_core_idm_strategy</code> (<code>BTCUSDm M5</code> 1M: +101.77%, PF 1.91, 42.5% WR, 40 trades).</td>
+                <td>Frozen 1:2 R:R baseline</td>
+              </tr>
+              <tr>
+                <td><code>ema_pullback_ms_mss</code></td>
+                <td><span class="pill pill-blue">D1, H1, M5, M1</span></td>
+                <td>M5 EMA 20/50 pullback + H1/M5 <code>CleanMarketStructure</code> + M1/M5 MSS trigger + Swing or ATR SL.</td>
+                <td><code>fast_ema=20</code>, <code>slow_ema=50</code>, <code>rr_ratio=2.0</code></td>
+              </tr>
+              <tr>
+                <td><code>ema_pullback_ms_mss_less_dd</code></td>
+                <td><span class="pill pill-green">D1, H1, M5, M1</span></td>
+                <td>Low-DD profile: <code>strict_bos_only=1</code>, <code>allow_mss_5m=0</code> (strict M1 MSS), <code>use_swing_sl=1</code> (1.0x–3.0x ATR bounded).</td>
+                <td><code>rr_ratio=2.0</code>, strict BOS + M1 MSS</td>
+              </tr>
+              <tr>
+                <td><code>ict_mtf_ob_fixed_rr</code></td>
+                <td><span class="pill pill-violet">H1, M5, M1</span></td>
+                <td>3-TF OB + Liquidity (<code>_ict_mtf_ob_base.py</code>): H1 OB/Liq &rarr; M5 Core &rarr; M1 MSS1/Retrace/MSS2 + FVG/OB &rarr; Fixed 1:3 TP.</td>
+                <td><code>rr_ratio=3.0</code></td>
+              </tr>
+              <tr>
+                <td><code>ema_trend_pullback_atr</code></td>
+                <td><span class="pill pill-amber">Single-TF</span></td>
+                <td>Simplest non-repainting baseline: EMA 20/50 trend pullback + bullish/bearish close + Wilder ATR SL + spread guard.</td>
+                <td><code>atr_sl_multiplier=1.5</code>, <code>rr_ratio=1.5</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h4>B. Universal 4 Supporting Pillars (Plugged In Automatically by Engine)</h4>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Pillar</th>
+                <th>Module &amp; MODEL_ID</th>
+                <th>Exact Rules Built In</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Daily Bias</strong></td>
+                <td><code>quant.daily_bias.ict_d1_daily_bias</code><br /><code>ict_d1_daily_bias</code></td>
+                <td>Causal <code>PDH/PDL</code>, <code>D1 BSL/SSL</code>, <code>D1 FVG</code>, intraday PDH/PDL sweep-reclaim shift. Passes <code>mtf_ctx["_d1_bias"]</code> and enforces <code>is_direction_allowed()</code> (toggle via <code>enforce_filter=1/0</code>).</td>
+              </tr>
+              <tr>
+                <td><strong>Risk Model</strong></td>
+                <td><code>quant.risk_management_model.four_step_dynamic_risk_model</code><br /><code>four_step_dynamic_risk_model</code></td>
+                <td>Isolated <code>$200</code> capital &rarr; <code>$400</code> target, <code>$0</code> floor; symmetric 4-step risk ladder (<code>$20/$15/$10/$5</code>, survives 16 consecutive losses), open-risk step-down, <code>max_open_trades=1</code>, manual/auto <code>rollover()</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>Daily Drawdown</strong></td>
+                <td><code>quant.daily_drawdown.daily_trade_safeguard</code><br /><code>daily_trade_safeguard</code></td>
+                <td>Auto-resets at <code>03:00 AM BDT</code> (UTC+6); <code>max_trades_daily=6</code>; <code>max_daily_losses=4</code>; pauses if <code>win_rate &lt; 40%</code> after <code>5</code> trades.</td>
+              </tr>
+              <tr>
+                <td><strong>Position Sizer</strong></td>
+                <td><code>quant.position_sizing.universal_position_sizer</code><br /><code>universal_position_sizer</code></td>
+                <td>Computes largest valid MT5 lot inside <code>[target_risk - tolerance, target_risk]</code> (default tolerance <code>$2.00</code>) using exact <code>tick_size</code>, <code>tick_value</code>, <code>volume_step</code>; blocks with <code>RISK_RANGE_NOT_MATCHED</code> if out of band.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 4. Market Structure -->
+      <section id="market-structure" class="card">
+        <h3>4. Reusable Market Structure, Liquidity &amp; MT5 Lab Helpers</h3>
+        <p class="section-sub">Don't rewrite Market Structure or MT5 loaders from scratch — import these exact battle-tested classes in any notebook or new strategy.</p>
+
+        <div class="grid-2">
+          <div class="mini-card">
+            <strong>1) <code>CleanMarketStructure</code> (<code>quant.strategies.market_structure</code>)</strong>
+            <p>
+              Strictly causal fractal swing &amp; structure engine. Tracks <code>HH</code>, <code>LL</code>, <code>BOS</code>, <code>CHoCH</code>, and multi-candle liquidity sweeps (<code>BOS Sweep</code>, <code>HH Sweep</code>, <code>LL Sweep</code> via <code>confirm_bars</code>). Exposes <code>.trend</code> (<code>1=BULL</code>, <code>-1=BEAR</code>, <code>0=INIT</code>), <code>.advance_until(df, target_closed_idx)</code>, and visual primitives.
+            </p>
+          </div>
+          <div class="mini-card">
+            <strong>2) <code>MarketStructureLiquidityMarkingStrategy</code></strong>
+            <p>
+              Lives in <code>quant.strategies.market_structure_liquidity_marking</code>. Subclass it to inherit D1 Bias + H1/M5 <code>CleanMarketStructure</code> + trend-aligned Valid Swing &amp; Displacement FVG liquidity pools (<code>H1 LQ</code>, <code>M5 LQ</code>, <code>LQ Swept</code>) ready out of the box!
+            </p>
+          </div>
+          <div class="mini-card">
+            <strong>3) <code>IctD1DailyBiasModel</code> (<code>quant.daily_bias.ict_d1_daily_bias</code>)</strong>
+            <p>
+              Universal D1 Bias &amp; Draw-on-Liquidity model. Call <code>prepare_d1(d1_df)</code> then <code>evaluate_at(bar_end_unix, high, low, close)</code>. Automatically injected into <code>mtf_ctx["_d1_bias"]</code> by both backtest engines.
+            </p>
+          </div>
+          <div class="mini-card">
+            <strong>4) <code>quant.lab_env</code> (Jupyter Research Helper)</strong>
+            <p>
+              One-liner MT5 connection for notebooks: <code>setup_quant_lab()</code>, <code>connect_mt5()</code>, <code>resolve_symbol("XAUUSD")</code> (auto-resolves <code>m</code>/<code>c</code> suffix), <code>get_symbol_spec()</code>, <code>get_tick()</code>, <code>get_ohlcv(sym, tf, count)</code>, <code>get_ohlcv_range(sym, tf, start, end)</code>.
+            </p>
+          </div>
+        </div>
+
+        <div class="callout callout-warn">
+          <strong>Important Production Rule (Rolling-Window Guard):</strong> When promoting any stateful indicator/strategy to live VPS later, remember live MT5 returns fixed-length rolling windows (e.g. 300 bars). Never freeze an integer cursor when <code>df.iloc[0]["time"]</code> shifts — track <code>_first_bar_unix</code> and reset/replay cleanly if the window slides!
+        </div>
+      </section>
+
+      <!-- 5. Universal Strategy Contract -->
+      <section id="contract" class="card">
+        <h3>5. Universal Strategy Contract (Build ANY Strategy Flexibly)</h3>
+        <p class="section-sub">How <code>quant/strategies/__init__.py</code>, <code>backtest_engine.py</code>, and <code>visual_backtest_engine.py</code> discover and execute ANY strategy file.</p>
+
+        <h4>Required Module-Level Exports (Auto-Discovery)</h4>
+        <p>Drop any non-private file <code>backend/quant/strategies/&lt;your_strategy&gt;.py</code> exporting these exact names — no manual registration needed:</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Export</th>
+                <th>Type</th>
+                <th>Purpose</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><code>MODEL_ID</code></td><td><code>str</code></td><td>Unique snake_case ID (must match filename, e.g. <code>"london_sweep_ob"</code>).</td></tr>
+              <tr><td><code>DISPLAY_NAME</code></td><td><code>str</code></td><td>Human-readable name shown in XAMPP Backtest &amp; Visual Tester dropdowns.</td></tr>
+              <tr><td><code>DESCRIPTION</code></td><td><code>str</code></td><td>Short summary shown in UI cards.</td></tr>
+              <tr><td><code>DEFAULT_CONFIG</code></td><td><code>dict</code></td><td>Default parameter dictionary passed into <code>MODEL_CLASS(config)</code>.</td></tr>
+              <tr><td><code>CONFIG_SCHEMA</code></td><td><code>dict</code></td><td><code>{"fields": [{"key", "label", "type": "integer"|"number", "step", "min", "max", "default", "help"}]}</code> — auto-renders UI inputs!</td></tr>
+              <tr><td><code>MODEL_CLASS</code></td><td><code>class</code></td><td>Your strategy class storing <code>self.cfg</code>.</td></tr>
+              <tr><td><code>REQUIRED_TIMEFRAMES</code></td><td><code>list[str]</code> <em>(optional)</em></td><td>E.g. <code>["D1", "H1", "M5", "M1"]</code> for MTF strategies. Auto-fetched by <code>mtf_utils.py</code>.</td></tr>
+              <tr><td><code>MTF_WARMUP_BARS</code></td><td><code>dict</code> <em>(optional)</em></td><td>E.g. <code>{"D1": 90, "H1": 72, "M5": 160, "M1": 240}</code>.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h4>Execution Hooks (Choose Single-TF OR Multi-TF)</h4>
+        <div class="grid-2">
+          <div class="mini-card">
+            <strong>Option 1 — Single-Timeframe Strategy (Fast Path)</strong>
+            <p>
+              Implement:<br />
+              1) <code>compute_indicators(self, raw_df: pd.DataFrame) -&gt; pd.DataFrame</code><br />
+              2) <code>evaluate_bar(self, sig_bar, bid: float, ask: float) -&gt; dict</code><br />
+              3) Optional: <code>get_visual_data(self, view_df, chart_start=0, loop_start=0) -&gt; dict</code>
+            </p>
+          </div>
+          <div class="mini-card">
+            <strong>Option 2 — Multi-Timeframe Strategy (MTF Path)</strong>
+            <p>
+              Implement:<br />
+              1) <code>REQUIRED_TIMEFRAMES</code> + <code>compute_indicators(self, raw_df)</code> + <code>compute_mtf_indicators(self, tf, raw_df)</code><br />
+              2) <code>evaluate_mtf_bar(self, sig_bar, mtf_ctx, bid: float, ask: float) -&gt; dict</code><br />
+              3) <code>get_mtf_visual_data(self, tf, view_df)</code> &amp; <code>get_visual_data(self, view_df, ...)</code>
+            </p>
+          </div>
+        </div>
+
+        <h4>Exact Signal Return Contract &amp; Zero-Lookahead Timing</h4>
+        <ul>
+          <li><strong>Zero Lookahead:</strong> Engine evaluates closed bar <code>i</code> (<code>sig_bar</code>) and executes on bar <code>i + 1</code> open (<code>BUY</code> fills at <code>ask = exec_open + exec_spread</code>, <code>SELL</code> fills at <code>bid = exec_open</code>). Intra-bar exits check <strong>SL first</strong> conservatively!</li>
+          <li><strong>HOLD return:</strong> <code>{"signal": "HOLD", "reason": "WHY_WAITING", "spread_blocked": False, "indicators": {...}, "checks": [{"lbl": "Trend", "ok": True, "val": "BULL"}]}</code></li>
+          <li><strong>BUY / SELL return:</strong> <code>{"signal": "BUY"|"SELL", "entry_price": float, "sl_price": float, "tp_price": float, "sl_dist": float, "rr_ratio": float, "reason": str, "indicators": {...}, "checks": [...]}</code></li>
+        </ul>
+      </section>
+
+      <!-- 6. Visual Replay Primitives -->
+      <section id="visuals" class="card">
+        <h3>6. Visual Strategy Tester Overlays &amp; Primitives Schema</h3>
+        <p class="section-sub">Return <code>{"series": [...], "primitives": [...]}</code> from <code>get_visual_data</code> / <code>get_mtf_visual_data</code> to draw directly on <code>visual-test.php</code> (<code>visual-test.js</code>).</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Primitive <code>kind</code></th>
+                <th>Rendered As</th>
+                <th>Required Fields</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>struct_hh</code>, <code>struct_ll</code></td>
+                <td>Market Structure HH / LL / BOS / CHoCH segments</td>
+                <td><code>kind</code>, <code>label</code>, <code>t1</code> (unix sec), <code>confirm_time</code>, <code>end_time</code> (int or <code>None</code> for active ongoing), <code>low</code>, <code>high</code></td>
+              </tr>
+              <tr>
+                <td><code>mss_bull</code>, <code>mss_bear</code></td>
+                <td>Market Structure Shift horizontal trigger line + label</td>
+                <td><code>kind</code>, <code>label</code> (e.g. <code>"MSS 1M"</code>), <code>t1</code>, <code>confirm_time</code>, <code>end_time</code>, <code>low</code>, <code>high</code></td>
+              </tr>
+              <tr>
+                <td><code>liq_bsl</code>, <code>liq_ssl</code></td>
+                <td>Buyside / Sellside Liquidity &amp; Swept lines</td>
+                <td><code>kind</code>, <code>label</code> (e.g. <code>"M5 LQ"</code>, <code>"M5 LQ Swept"</code>), <code>t1</code>, <code>confirm_time</code>, <code>end_time</code>, <code>low</code>, <code>high</code></td>
+              </tr>
+              <tr>
+                <td><code>bull_fvg</code>, <code>bear_fvg</code></td>
+                <td>Fair Value Gap shaded zone boxes</td>
+                <td><code>kind</code>, <code>label</code>, <code>t1</code>, <code>confirm_time</code>, <code>end_time</code>, <code>low</code>, <code>high</code></td>
+              </tr>
+              <tr>
+                <td><code>bull_ob</code>, <code>bear_ob</code>, <code>bull_bb</code>, <code>bear_bb</code></td>
+                <td>Order Block &amp; Breaker Block shaded zones</td>
+                <td><code>kind</code>, <code>label</code>, <code>t1</code>, <code>confirm_time</code>, <code>end_time</code>, <code>low</code>, <code>high</code></td>
+              </tr>
+              <tr>
+                <td><code>swing_hi</code>, <code>swing_lo</code></td>
+                <td>Swing pivot markers</td>
+                <td><code>kind</code>, <code>label</code>, <code>t1</code>, <code>confirm_time</code>, <code>low</code>, <code>high</code></td>
+              </tr>
+              <tr>
+                <td><strong>Line Series</strong></td>
+                <td>Continuous indicator lines (EMA, VWAP, ORB, Bands)</td>
+                <td>Either auto columns (<code>ema_fast</code>, <code>ema_slow</code>, <code>vwap</code>, <code>orb_high</code>, <code>orb_low</code>) OR explicit <code>{"key", "label", "color", "values": [float|None, ...]}</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 7. Notebook Workflow -->
+      <section id="notebook-workflow" class="card">
+        <h3>7. Notebook-First Strategy Development Workflow</h3>
+        <p class="section-sub">This is our exact research-to-production loop. Every strategy starts in a Jupyter Notebook inside <code>backend/quant/strategy_development/</code>.</p>
+
+        <div class="flow-steps">
+          <div class="step-box">
+            <span class="step-num">Phase 1</span>
+            <strong>Notebook Prototype</strong>
+            <p>Create <code>quant/strategy_development/&lt;name&gt;/01_&lt;name&gt;.ipynb</code>. Pull real MT5 bars via <code>quant.lab_env</code> and test raw edge.</p>
+          </div>
+          <div class="step-box">
+            <span class="step-num">Phase 2</span>
+            <strong>4-Pillar Stress Test</strong>
+            <p>Test with real spreads, D1 Bias, Four-Step Risk Model, Daily Safeguard, and out-of-sample months + multiple symbols.</p>
+          </div>
+          <div class="step-box">
+            <span class="step-num">Phase 3</span>
+            <strong>Visual Quant Lab</strong>
+            <p>Export to <code>quant/strategies/&lt;name&gt;.py</code>, inspect bar-by-bar replay &amp; <code>MISSED</code> snapshots in <code>visual-test.php</code>.</p>
+          </div>
+          <div class="step-box">
+            <span class="step-num">Phase 4</span>
+            <strong>Live VPS Promote</strong>
+            <p>Only after passing visual &amp; zero-lookahead audit, copy to <code>VPS-Quantitative-research</code> and test on demo/cent first.</p>
+          </div>
+        </div>
+
+        <div class="code-box">
+          <div class="code-head">
+            <span>Notebook Cell #1 Boilerplate (Paste at Top of Every New Research Notebook)</span>
+            <button class="copy-btn" data-copy="nb-cell1">Copy</button>
+          </div>
+          <pre id="nb-cell1">import sys, pathlib
+from datetime import datetime, timedelta, timezone
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+ROOT = next(p for p in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents] if (p / "quant").is_dir())
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from quant.lab_env import setup_quant_lab, connect_mt5, get_symbol_spec, get_ohlcv, get_ohlcv_range
+from quant.daily_bias.ict_d1_daily_bias import IctD1DailyBiasModel
+from quant.risk_management_model.four_step_dynamic_risk_model import FourStepDynamicRiskModel
+from quant.daily_drawdown.daily_trade_safeguard import DailyTradeSafeguard
+from quant.position_sizing.universal_position_sizer import UniversalPositionSizer
+
+setup_quant_lab("My New Strategy Research")
+mt5, account = connect_mt5()
+
+SYMBOL = "BTCUSD"   # Auto-resolves to BTCUSDm / BTCUSDc
+spec = get_symbol_spec(SYMBOL)
+end_dt = datetime.now(timezone.utc)
+start_dt = end_dt - timedelta(days=45)
+df_m5 = get_ohlcv_range(SYMBOL, "M5", start_dt, end_dt)
+print(spec["symbol"], "bars:", len(df_m5), "| range:", df_m5["time"].min(), "->", df_m5["time"].max())</pre>
+        </div>
+      </section>
+
+      <!-- 8. Starter Template -->
+      <section id="starter-template" class="card">
+        <h3>8. Copyable Drop-In Strategy Template (<code>quant/strategies/&lt;name&gt;.py</code>)</h3>
+        <p class="section-sub">Minimal, zero-lookahead template ready for auto-discovery in XAMPP Backtest &amp; Visual Strategy Tester.</p>
+
+        <div class="code-box">
+          <div class="code-head">
+            <span>backend/quant/strategies/template_new_strategy.py</span>
+            <button class="copy-btn" data-copy="py-template">Copy</button>
+          </div>
+          <pre id="py-template">from __future__ import annotations
+
+import copy
+from typing import Any, Dict, Optional
+import pandas as pd
+
+MODEL_ID = "my_custom_strategy"
+DISPLAY_NAME = "My Custom Strategy"
+DESCRIPTION = "Strict zero-lookahead strategy plugged into 5-pillar XAMPP Quant Lab."
+
+# Optional for MTF strategies:
+# REQUIRED_TIMEFRAMES = ["D1", "H1", "M5", "M1"]
+# MTF_WARMUP_BARS = {"D1": 90, "H1": 72, "M5": 160, "M1": 240}
+
+DEFAULT_CONFIG: Dict[str, Any] = {
+    "fast_ema": 20,
+    "slow_ema": 50,
+    "atr_period": 14,
+    "atr_sl_multiplier": 1.5,
+    "rr_ratio": 2.0,
+    "max_spread_to_sl_pct": 0.15,
+}
+
+CONFIG_SCHEMA: Dict[str, Any] = {
+    "fields": [
+        {"key": "fast_ema", "label": "Fast EMA", "type": "integer", "step": 1, "min": 2, "default": 20, "help": "Fast EMA period."},
+        {"key": "slow_ema", "label": "Slow EMA", "type": "integer", "step": 1, "min": 5, "default": 50, "help": "Slow EMA period."},
+        {"key": "atr_period", "label": "ATR Period", "type": "integer", "step": 1, "min": 2, "default": 14, "help": "Wilder ATR period."},
+        {"key": "atr_sl_multiplier", "label": "ATR SL Mult", "type": "number", "step": 0.1, "min": 0.2, "default": 1.5, "help": "SL = ATR * mult."},
+        {"key": "rr_ratio", "label": "R:R Ratio", "type": "number", "step": 0.1, "min": 0.5, "default": 2.0, "help": "TP = SL * R:R."},
+        {"key": "max_spread_to_sl_pct", "label": "Max Spread / SL", "type": "number", "step": 0.01, "min": 0.01, "default": 0.15, "help": "Skip if spread exceeds ratio."},
+    ]
+}
+
+
+def build_config(overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    cfg = copy.deepcopy(DEFAULT_CONFIG)
+    if overrides:
+        for k, v in overrides.items():
+            if v is not None and k in cfg:
+                cfg[k] = int(v) if isinstance(cfg[k], int) and not isinstance(cfg[k], bool) else float(v)
+    return cfg
+
+
+class MyCustomStrategy:
+    MODEL_ID = MODEL_ID
+    DISPLAY_NAME = DISPLAY_NAME
+    DESCRIPTION = DESCRIPTION
+    model_id = MODEL_ID
+    display_name = DISPLAY_NAME
+    description = DESCRIPTION
+
+    def __init__(self, config: Optional[Dict[str, Any]] = None) -> None:
+        self.cfg = build_config(config)
+
+    def compute_indicators(self, raw_df: pd.DataFrame) -> pd.DataFrame:
+        df = raw_df.copy().reset_index(drop=True)
+        df["ema_fast"] = df["close"].ewm(span=int(self.cfg["fast_ema"]), adjust=False).mean()
+        df["ema_slow"] = df["close"].ewm(span=int(self.cfg["slow_ema"]), adjust=False).mean()
+        prev_c = df["close"].shift(1)
+        tr = pd.concat([(df["high"] - df["low"]), (df["high"] - prev_c).abs(), (df["low"] - prev_c).abs()], axis=1).max(axis=1)
+        df["atr"] = tr.ewm(alpha=1.0 / max(1, int(self.cfg["atr_period"])), adjust=False).mean()
+        return df
+
+    def evaluate_bar(self, sig_bar: Any, bid: float, ask: float) -> Dict[str, Any]:
+        ef, es, atr = float(sig_bar["ema_fast"]), float(sig_bar["ema_slow"]), float(sig_bar["atr"])
+        op, hi, lo, cl = float(sig_bar["open"]), float(sig_bar["high"]), float(sig_bar["low"]), float(sig_bar["close"])
+        spread = max(0.0, float(ask) - float(bid))
+
+        signal = "HOLD"
+        reason = "WAIT_SETUP"
+        if ef > es and lo <= ef and cl > ef and cl > op:
+            signal, reason = "BUY", "BULL_PULLBACK"
+        elif ef < es and hi >= ef and cl < ef and cl < op:
+            signal, reason = "SELL", "BEAR_PULLBACK"
+
+        checks = [
+            {"lbl": "Trend", "ok": ef != es, "val": "BULL" if ef > es else "BEAR"},
+            {"lbl": "Signal", "ok": signal != "HOLD", "val": signal},
+        ]
+        ind = {"ema_fast": round(ef, 5), "ema_slow": round(es, 5), "atr": round(atr, 5)}
+
+        if signal == "HOLD":
+            return {"signal": "HOLD", "reason": reason, "indicators": ind, "checks": checks}
+
+        sl_dist = atr * float(self.cfg["atr_sl_multiplier"])
+        if sl_dist <= 0 or (spread / sl_dist) > float(self.cfg["max_spread_to_sl_pct"]):
+            return {"signal": "HOLD", "spread_blocked": True, "reason": "SPREAD_TOO_HIGH", "indicators": ind, "checks": checks}
+
+        entry = float(ask) if signal == "BUY" else float(bid)
+        rr = float(self.cfg["rr_ratio"])
+        sl = entry - sl_dist if signal == "BUY" else entry + sl_dist
+        tp = entry + sl_dist * rr if signal == "BUY" else entry - sl_dist * rr
+
+        return {
+            "signal": signal,
+            "entry_price": round(entry, 5),
+            "sl_price": round(sl, 5),
+            "tp_price": round(tp, 5),
+            "sl_dist": round(sl_dist, 5),
+            "rr_ratio": rr,
+            "reason": reason,
+            "indicators": ind,
+            "checks": checks,
+        }
+
+
+MODEL_CLASS = MyCustomStrategy</pre>
+        </div>
+      </section>
+
+      <!-- 9. AI Prompts -->
+      <section id="ai-prompts" class="card">
+        <h3>9. AI Handoff Prompt Library (For ChatGPT / Gemini / Claude)</h3>
+        <p class="section-sub">যখন আমার লিমিট শেষ হয়ে যাবে বা তুমি নিজে ChatGPT / Gemini-এর সাথে স্ট্র্যাটেজি বানাতে চাও — নিচের প্রম্পটগুলো ১ ক্লিকে কপি করে পেস্ট করলেই যেকোনো AI তোমার পুরো <code>Algo_Trading</code> সিস্টেম ১০০% বুঝে কাজ করতে পারবে।</p>
+
+        <div class="prompt-tabs" role="tablist">
+          <button class="tab-btn active" data-tab="p1">Prompt #1: Master Context Handoff</button>
+          <button class="tab-btn" data-tab="p2">Prompt #2: New Notebook Strategy</button>
+          <button class="tab-btn" data-tab="p3">Prompt #3: Notebook &rarr; Visual Quant Lab</button>
+          <button class="tab-btn" data-tab="p4">Prompt #4: Promote to VPS &amp; Client</button>
+          <button class="tab-btn" data-tab="p5">Prompt #5: Zero-Lookahead Audit</button>
+        </div>
+
+        <!-- Prompt 1 -->
+        <div id="p1" class="prompt-panel active">
+          <div class="callout callout-info">
+            <strong>কখন ব্যবহার করবে:</strong> ChatGPT বা Gemini-তে নতুন চ্যাট খুললে <strong>প্রথম মেসেজেই</strong> এই প্রম্পটটা পেস্ট করো। তাহলে সে তোমার পুরো XAMPP <code>Algo_Trading</code> কোডবেস, মার্কেট স্ট্রাকচার, ৫-পিলার ইঞ্জিন এবং নোটবুক ফ্লো পুরোপুরি বুঝে যাবে।
+          </div>
+          <div class="code-box">
+            <div class="code-head">
+              <div class="meta">
+                <span>Prompt #1 — Full System Context Handoff (Paste First in GPT / Gemini)</span>
+                <span class="pill pill-blue">Start Here</span>
+              </div>
+              <button class="copy-btn" data-copy="prompt-1-text">Copy Prompt</button>
+            </div>
+            <pre id="prompt-1-text" class="prompt-pre">You are my Senior Quantitative Strategy Architect &amp; Python Developer helping me research, backtest, and build algorithmic trading strategies inside my standalone local XAMPP Quant Lab (`C:\xampp\htdocs\Algo_Trading`, repo `Quant_Algo_Backtest`).
+
+Here is the EXACT architecture of my codebase — follow all contracts strictly:
+
+1. ENVIRONMENT &amp; DATA:
+   - Backend (`C:\xampp\htdocs\Algo_Trading\backend\main.py`, FastAPI on `127.0.0.1:8001`).
+   - Frontend (`http://localhost/Algo_Trading/frontend/public/` with `backtest.php` &amp; MT5-style visual replay `visual-test.php`).
+   - Jupyter Research Workbench (`backend\open_quant_lab.bat`) scoped to `backend\quant\strategy_development\`.
+   - Real MT5 historical OHLCV + exact symbol specs (`tick_size`, `tick_value`, `volume_min/max/step`, historical per-bar spread) are loaded via `quant.lab_env`:
+     `from quant.lab_env import setup_quant_lab, connect_mt5, resolve_symbol, get_symbol_spec, get_tick, get_ohlcv, get_ohlcv_range`
+
+2. 5-PILLAR ZERO-LOOKAHEAD BACKTEST ENGINE (`quant/engine/backtest_engine.py` &amp; `visual_backtest_engine.py`):
+   Every strategy is evaluated strictly on CLOSED bar `i`, filled on bar `i+1` OPEN (`BUY` at `ask = open + spread`, `SELL` at `bid = open`), with conservative SL-first intra-bar exits, automatically plugged into:
+   - Pillar 1: Strategy (`quant/strategies/*.py` — auto-discovered via `MODEL_ID`, `DISPLAY_NAME`, `DESCRIPTION`, `DEFAULT_CONFIG`, `CONFIG_SCHEMA`, `MODEL_CLASS`, optional `REQUIRED_TIMEFRAMES`, `MTF_WARMUP_BARS`)
+   - Pillar 2: Universal D1 Daily Bias (`quant.daily_bias.ict_d1_daily_bias.IctD1DailyBiasModel` — PDH/PDL, D1 BSL/SSL/FVG, intraday sweep reclaim, injected into `mtf_ctx["_d1_bias"]`)
+   - Pillar 3: Risk Model (`quant.risk_management_model.four_step_dynamic_risk_model.FourStepDynamicRiskModel` — isolated $200 -&gt; $400, 4-step $20/$15/$10/$5 ladder, 16-loss survival)
+   - Pillar 4: Daily Drawdown Safeguard (`quant.daily_drawdown.daily_trade_safeguard.DailyTradeSafeguard` — 03:00 BDT reset, max 6 trades/day, max 4 losses/day, &lt;40% WR pause after 5 trades)
+   - Pillar 5: Universal Position Sizer (`quant.position_sizing.universal_position_sizer.UniversalPositionSizer` — largest valid MT5 lot inside `[target_risk - tolerance, target_risk]`)
+
+3. REUSABLE MARKET STRUCTURE &amp; LIQUIDITY MODULES ALREADY BUILT:
+   - `quant.strategies.market_structure`: `CleanMarketStructure` (causal HH, LL, BOS, CHoCH + multi-candle Sweep filter) and `MultiTimeframeIctAnalysisStrategy`.
+   - `quant.strategies.market_structure_liquidity_marking`: `MarketStructureLiquidityMarkingStrategy` (extends MS with trend-aligned H1/M5 Valid Swing + Displacement FVG Liquidity pools `LQ` / `LQ Swept`).
+   - Existing benchmark strategies: `strategy_v1` (frozen ICT Core IDM baseline: +101.77%, PF 1.91 on BTCUSDm M5), `ict_core_idm_strategy`, `ema_pullback_ms_mss`, `ema_pullback_ms_mss_less_dd`, `ict_mtf_ob_fixed_rr`, `ema_trend_pullback_atr`.
+
+4. STRATEGY HOOKS &amp; VISUAL REPLAY CONTRACT:
+   - Single-TF: `compute_indicators(raw_df)` + `evaluate_bar(sig_bar, bid, ask)`
+   - Multi-TF: `REQUIRED_TIMEFRAMES`, `MTF_WARMUP_BARS`, `compute_mtf_indicators(tf, raw_df)`, `evaluate_mtf_bar(sig_bar, mtf_ctx, bid, ask)`, `get_mtf_visual_data(tf, view_df)`, `get_visual_data(view_df, chart_start=0, loop_start=0)`
+   - Return dict: `{"signal": "BUY"|"SELL"|"HOLD", "entry_price", "sl_price", "tp_price", "sl_dist", "rr_ratio", "reason", "spread_blocked", "indicators": {...}, "checks": [{"lbl", "ok", "val"}]}`
+   - Visual primitives rendered natively by `visual-test.js`: `struct_hh`, `struct_ll`, `mss_bull`, `mss_bear`, `liq_bsl`, `liq_ssl`, `bull_fvg`, `bear_fvg`, `bull_ob`, `bear_ob`, `bull_bb`, `bear_bb`, `swing_hi`, `swing_lo` (fields: `kind`, `label`, `t1`, `confirm_time`, `end_time` [or `None` if active], `low`, `high`) plus line `series`.
+
+5. STRICT RULES:
+   - Zero lookahead / zero repainting. Never use future bars, unclosed bar highs/lows, or centered rolling windows.
+   - Always prototype &amp; validate inside a Jupyter Notebook under `backend/quant/strategy_development/&lt;strategy_name&gt;/` first before exporting to `backend/quant/strategies/&lt;strategy_name&gt;.py`.
+   - Never modify existing frozen baselines (`strategy_v1`, `market_structure`, `market_structure_liquidity_marking`).
+
+Confirm you understand this architecture, and wait for my strategy idea!</pre>
+          </div>
+        </div>
+
+        <!-- Prompt 2 -->
+        <div id="p2" class="prompt-panel">
+          <div class="callout callout-info">
+            <strong>কখন ব্যবহার করবে:</strong> নতুন যেকোনো স্ট্র্যাটেজি আইডিয়া মাথায় এলে এই টেমপ্লেটের <code>[...]</code> অংশগুলো পূরণ করে GPT/Gemini-কে দাও — সে সরাসরি Jupyter Notebook কোড বানিয়ে দেবে।
+          </div>
+          <div class="code-box">
+            <div class="code-head">
+              <div class="meta">
+                <span>Prompt #2 — Research &amp; Backtest Any New Strategy in Jupyter Notebook</span>
+                <span class="pill pill-green">Notebook Lab</span>
+              </div>
+              <button class="copy-btn" data-copy="prompt-2-text">Copy Prompt</button>
+            </div>
+            <pre id="prompt-2-text" class="prompt-pre">Let's research and backtest a brand-new Algo strategy inside my XAMPP Quant Lab Jupyter Notebook (`backend/quant/strategy_development/[STRATEGY_NAME]/01_[STRATEGY_NAME].ipynb`).
+
+### My Strategy Specification
+- **Strategy Name / ID:** [e.g. london_sweep_fvg_m5]
+- **Target Symbol(s):** [e.g. XAUUSD, BTCUSD, GBPUSD]
+- **Primary Timeframe &amp; MTFs:** [e.g. Primary M5; MTF D1, H1, M1]
+- **Core Entry Idea:** [Describe your exact rule — e.g. Liquidity Sweep of H1/M5 swing or Session High/Low -&gt; M1 MSS -&gt; FVG/OB entry or Momentum breakout]
+- **Filters to Test:** [e.g. D1 Daily Bias, CleanMarketStructure H1/M5 alignment, NY/London Killzone, Spread Guard &lt;= 15% of SL]
+- **SL / TP Logic:** [e.g. Swing extreme + spread buffer, bounded 1.0x–3.0x ATR; Fixed 1:2 R:R]
+- **Date Range:** [e.g. Last 60–90 days, split 70% In-Sample / 30% Out-of-Sample]
+
+### What I Need You to Output (Notebook Cells)
+1. **Cell 1 — Setup &amp; Real MT5 Data Load:** Use `quant.lab_env` (`setup_quant_lab`, `connect_mt5`, `get_symbol_spec`, `get_ohlcv_range`) to fetch primary + MTF bars with proper warmup.
+2. **Cell 2 — Causal Indicators / Structure:** Reuse `CleanMarketStructure`, `MarketStructureLiquidityMarkingStrategy`, or `IctD1DailyBiasModel` where helpful. Zero lookahead guaranteed.
+3. **Cell 3 — 5-Pillar Backtest Simulation:** Evaluate closed bar `i`, fill on bar `i+1` open with exact bar spread (`spread * point`), SL-first intra-bar exit, plugged into `FourStepDynamicRiskModel` ($200 -&gt; $400), `DailyTradeSafeguard`, and `UniversalPositionSizer`.
+4. **Cell 4 — Full Diagnostic Report &amp; Plots:**
+   - Net Return %, Profit Factor, Win Rate %, Max Drawdown ($ &amp; %), Trade Count, Avg R, Longest Losing Streak, Spread Paid ($), In-Sample vs Out-of-Sample split.
+   - Equity Curve + Drawdown plot + Trade-by-Trade table + Breakdown of WHY setups were blocked (Bias / Daily Safeguard / Spread / Position Sizer).
+5. **Cell 5 — Sensitivity &amp; Weak-Spot Check:** Test nearby parameter values to verify we are NOT curve-fitting, and propose the 2–3 highest-impact refinements.</pre>
+          </div>
+        </div>
+
+        <!-- Prompt 3 -->
+        <div id="p3" class="prompt-panel">
+          <div class="callout callout-info">
+            <strong>কখন ব্যবহার করবে:</strong> জুপিটার নোটবুকে কোনো স্ট্র্যাটেজি ভালো রেজাল্ট দিলে, সেটাকে XAMPP Visual Strategy Tester-এ (<code>visual-test.php</code>) চার্টে লাইভ রিপ্লে দেখার জন্য <code>.py</code> ফাইলে কনভার্ট করতে এটি ব্যবহার করো।
+          </div>
+          <div class="code-box">
+            <div class="code-head">
+              <div class="meta">
+                <span>Prompt #3 — Convert Proven Notebook &rarr; XAMPP Visual Quant Lab Strategy (.py)</span>
+                <span class="pill pill-violet">Production Module</span>
+              </div>
+              <button class="copy-btn" data-copy="prompt-3-text">Copy Prompt</button>
+            </div>
+            <pre id="prompt-3-text" class="prompt-pre">My Jupyter Notebook strategy `[STRATEGY_NAME]` passed in-sample &amp; out-of-sample testing. Now convert it verbatim into a production auto-discovered strategy module at:
+`C:\xampp\htdocs\Algo_Trading\backend\quant\strategies\[STRATEGY_NAME].py`
+
+### Requirements
+1. Export all auto-discovery symbols required by `quant/strategies/__init__.py`:
+   `MODEL_ID`, `DISPLAY_NAME`, `DESCRIPTION`, `DEFAULT_CONFIG`, `CONFIG_SCHEMA`, `build_config`, `MODEL_CLASS` (plus `REQUIRED_TIMEFRAMES` and `MTF_WARMUP_BARS` if multi-timeframe).
+2. Implement exact zero-lookahead evaluation:
+   - Single-TF: `compute_indicators(raw_df)` + `evaluate_bar(sig_bar, bid, ask)`
+   - Multi-TF: `compute_indicators(raw_df)` + `compute_mtf_indicators(tf, raw_df)` + `evaluate_mtf_bar(sig_bar, mtf_ctx, bid, ask)` (consuming `mtf_ctx.get("_d1_bias")` cleanly).
+   - Return rich `indicators` dict and `checks: [{"lbl", "ok", "val"}]` for the MT5-style live HUD.
+3. Implement `get_visual_data(view_df, chart_start=0, loop_start=0)` (and `get_mtf_visual_data(tf, view_df)` if MTF) returning native `visual-test.js` primitives (`struct_hh`, `struct_ll`, `mss_bull`, `mss_bear`, `liq_bsl`, `liq_ssl`, `bull_fvg`, `bear_fvg`, `bull_ob`, `bear_ob`, `swing_hi`, `swing_lo`) and indicator line `series` so I can inspect every TAKEN and MISSED setup bar-by-bar in `http://localhost/Algo_Trading/frontend/public/`.
+4. Rolling-Window Live-Safety Guard: If the strategy keeps internal cursors or trackers, track `_first_bar_unix` and reset/replay cleanly whenever the rolling window shifts (so it is already 100% live-VPS ready).
+5. Include a short verification script to confirm:
+   - Auto-discovery via `list_strategies()` and `create_strategy("[STRATEGY_NAME]")`
+   - Parity check: `run_backtest(...)` matches our Jupyter Notebook trade count &amp; PnL!
+
+Here is my verified notebook logic:
+[PASTE YOUR VERIFIED NOTEBOOK SIGNAL &amp; INDICATOR CODE HERE]</pre>
+          </div>
+        </div>
+
+        <!-- Prompt 4 -->
+        <div id="p4" class="prompt-panel">
+          <div class="callout callout-info">
+            <strong>কখন ব্যবহার করবে:</strong> XAMPP Visual Strategy Tester-এ চার্ট রিপ্লে দেখে স্ট্র্যাটেজি ১০০% পছন্দ হলে, সেটাকে লাইভ <code>VPS-Quantitative-research</code> ও <code>Quant_Algo_Client</code>-এ ডিপ্লয় করার জন্য এই প্রম্পট ব্যবহার করো।
+          </div>
+          <div class="code-box">
+            <div class="code-head">
+              <div class="meta">
+                <span>Prompt #4 — Promote Verified Strategy to VPS-Quantitative-research &amp; Quant_Algo_Client</span>
+                <span class="pill pill-amber">Live Deployment</span>
+              </div>
+              <button class="copy-btn" data-copy="prompt-4-text">Copy Prompt</button>
+            </div>
+            <pre id="prompt-4-text" class="prompt-pre">I have verified a new strategy `[STRATEGY_NAME]` inside my local XAMPP Quant Lab (`C:\xampp\htdocs\Algo_Trading\backend\quant\strategies\[STRATEGY_NAME].py`) with both historical backtests and bar-by-bar visual replay.
+
+Now promote it cleanly to my production VPS repo (`VPS-Quantitative-research`) with ZERO regression on existing live clients, Manual Trade, Investment, or Hedge modules:
+
+1. Copy `quant/strategies/[STRATEGY_NAME].py` into `VPS-Quantitative-research/quant/strategies/[STRATEGY_NAME].py` (adjusting any import paths if `CleanMarketStructure` lives in `quant/indicators/market_structure.py` on VPS).
+2. Verify rolling-window safety for live `mt5.copy_rates_from_pos` (300-bar rolling windows): ensure `_first_bar_unix` shift detection and `end_time: None` preservation in `live_mtf_helper.py` work with zero `0 overlays` freeze.
+3. Verify `quant/strategies/__init__.py` auto-discovers `[STRATEGY_NAME]` and `/api/strategies` returns its `CONFIG_SCHEMA` and `DEFAULT_CONFIG` so `Quant_Algo_Client` automatically shows it in Algo Client creation &amp; Backtest dropdowns.
+4. Run a read-only dry-run test against `live_algo_engine` (without opening live orders) + unit test verifying signals, overlays, and `0` exceptions.
+5. Update `VPS-Quantitative-research/README.md` with the new strategy entry and report exact test outputs.</pre>
+          </div>
+        </div>
+
+        <!-- Prompt 5 -->
+        <div id="p5" class="prompt-panel">
+          <div class="callout callout-info">
+            <strong>কখন ব্যবহার করবে:</strong> কোনো ব্যাকটেস্টের রেজাল্ট "too good to be true" মনে হলে বা ভিজ্যুয়াল রিপ্লেতে সন্দেহজনক এন্ট্রি দেখলে, এই অডিট প্রম্পট দিয়ে সাথে সাথে lookahead / repainting বাগ ধরে ফেলো।
+          </div>
+          <div class="code-box">
+            <div class="code-head">
+              <div class="meta">
+                <span>Prompt #5 — Strict Zero-Lookahead, Spread &amp; Repainting Audit</span>
+                <span class="pill pill-rose">Audit Guard</span>
+              </div>
+              <button class="copy-btn" data-copy="prompt-5-text">Copy Prompt</button>
+            </div>
+            <pre id="prompt-5-text" class="prompt-pre">Perform a ruthless Zero-Lookahead, Repainting, and Live-Execution Parity Audit on this strategy code for my MT5 Quant Lab (`Algo_Trading`):
+
+Check and report every bug across these 7 failure modes:
+1. **Future Bar Leakage:** Any `.shift(-k)`, centered rolling windows, unconfirmed fractal swings used before `pivot_idx + r` closes, or accessing bar `i+1` close/high/low inside signal generation.
+2. **MTF Timestamp Leakage:** Using an H1/D1 candle BEFORE its close timestamp (`tf_bar_open + tf_sec &lt;= primary_bar_close`).
+3. **Spread &amp; Bid/Ask Realism:** Buying on Bid instead of Ask, selling on Ask instead of Bid, or ignoring spread inside SL distance / exit trigger checks.
+4. **Intra-Bar Exit Optimism:** Checking TP before SL when both are touched inside the same candle (must ALWAYS be conservative SL-first).
+5. **Rolling-Window Live Freeze:** Integer cursor tracking (`idx &lt;= self.cursor`) without checking `first_bar_unix` shift when MT5 serves a fixed-length live buffer.
+6. **Overfitting / Fragility:** Too many magic thresholds, &lt; 30 trades sample size, or edge disappearing when spread increases by +30% or parameters shift ±15%.
+7. **Overlay Honesty:** Any visual primitive (`FVG`, `OB`, `BOS`, `LQ`) drawn earlier than its causal `confirm_time`.
+
+Output: PASS/FAIL verdict per check + exact line-by-line fixes.
+
+[PASTE STRATEGY CODE HERE]</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- 10. Promotion Checklist -->
+      <section id="promotion" class="card">
+        <h3>10. Strategy Graduation Checklist (XAMPP Lab &rarr; Live VPS)</h3>
+        <p class="section-sub">Before putting real or cent money behind any new strategy, make sure it passes all 6 gates:</p>
+        <div class="grid-2">
+          <div class="mini-card">
+            <strong>Gate 1 — Statistical Sample</strong>
+            <p>At least <code>40+</code> trades across multiple market regimes (trending + choppy) with Profit Factor <code>&ge; 1.4</code>.</p>
+          </div>
+          <div class="mini-card">
+            <strong>Gate 2 — Out-of-Sample &amp; Multi-Month</strong>
+            <p>Profitable on unseen dates that were NEVER used during parameter tuning.</p>
+          </div>
+          <div class="mini-card">
+            <strong>Gate 3 — Visual Replay Inspection</strong>
+            <p>Manually inspect 15–20 <code>TAKEN</code> and <code>MISSED</code> setups in <code>visual-test.php</code> — zero repainting, clean SL placement.</p>
+          </div>
+          <div class="mini-card">
+            <strong>Gate 4 — 4-Pillar Survival</strong>
+            <p>Survives <code>FourStepDynamicRiskModel</code> ($200 &rarr; $400) + <code>DailyTradeSafeguard</code> + <code>UniversalPositionSizer</code> with real historical spreads.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    // Copy-to-clipboard for all code & prompt blocks
+    document.querySelectorAll('.copy-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const targetId = btn.getAttribute('data-copy');
+        const el = document.getElementById(targetId);
+        if (!el) return;
+        const text = el.innerText;
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch (err) {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        }
+        const orig = btn.textContent;
+        btn.textContent = 'Copied!';
+        btn.classList.add('copied');
+        setTimeout(() => {
+          btn.textContent = orig;
+          btn.classList.remove('copied');
+        }, 1600);
+      });
+    });
+
+    // Prompt tabs switcher
+    document.querySelectorAll('.tab-btn').forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => {
+        const id = tabBtn.getAttribute('data-tab');
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.prompt-panel').forEach((p) => p.classList.remove('active'));
+        tabBtn.classList.add('active');
+        const panel = document.getElementById(id);
+        if (panel) panel.classList.add('active');
+      });
+    });
+
+    // Active sidebar nav highlight on scroll
+    const navLinks = Array.from(document.querySelectorAll('.nav a'));
+    const sections = navLinks.map((a) => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+    window.addEventListener('scroll', () => {
+      let current = sections[0]?.id;
+      for (const sec of sections) {
+        if (sec.getBoundingClientRect().top <= 120) current = sec.id;
+      }
+      navLinks.forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#' + current));
+    }, { passive: true });
+  </script>
+</body>
+</html>
